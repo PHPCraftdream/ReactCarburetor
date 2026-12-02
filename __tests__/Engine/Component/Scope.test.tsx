@@ -230,6 +230,32 @@ describe('CarburetorScope', () => {
         expect(scope.get(aToken).getData().value).toEqual(3);
     });
 
+    // A merge that assigns `pending[key] = value` runs the inherited `__proto__` setter instead of
+    // storing an own entry, and get() only matches own entries.
+    test('a second lazy hydrate keeps a "__proto__" entry the first payload did not have', () => {
+        const scope = new CarburetorScope();
+        const protoToken = carburetorToken<CounterCarburetor>(() => new CounterCarburetor({value: 0}), '__proto__');
+        const aToken = carburetorToken<CounterCarburetor>(() => new CounterCarburetor({value: 0}), 'scope-test/proto');
+        const second = JSON.parse('{"__proto__": {"value": 8}}') as Record<string, unknown>;
+
+        scope.hydrate({[aToken.id]: {value: 1}});
+        scope.hydrate(second);
+
+        expect(scope.get(protoToken).getData().value).toEqual(8);
+        expect(scope.get(aToken).getData().value).toEqual(1);
+    });
+
+    test('a third lazy hydrate still replaces a "__proto__" entry the second one added', () => {
+        const scope = new CarburetorScope();
+        const protoToken = carburetorToken<CounterCarburetor>(() => new CounterCarburetor({value: 0}), '__proto__');
+
+        scope.hydrate({'scope-test/other': {value: 1}});
+        scope.hydrate(JSON.parse('{"__proto__": {"value": 8}}') as Record<string, unknown>);
+        scope.hydrate(JSON.parse('{"__proto__": {"value": 9}}') as Record<string, unknown>);
+
+        expect(scope.get(protoToken).getData().value).toEqual(9);
+    });
+
     test('set overrides a pending lazy payload entry', () => {
         const scope = new CarburetorScope();
 

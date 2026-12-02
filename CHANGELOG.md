@@ -48,6 +48,16 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   failure handler) instead of ending the call before the subscription exists, so later changes are saved.
 - `waitForUpdate()` accepts a source that notifies while `subscribe()` is still running: it resolves and releases
   the subscription once, instead of failing with a `ReferenceError` and leaving it registered.
+- `CarburetorScope.dispose()` reads each owner's `dispose` once, inside the guarded block, so an owner whose `dispose`
+  is a throwing getter (or a Proxy trap) no longer stops the others from closing, leaves the scope's records in place or
+  keeps it attached to its parent; the first failure is still the one rethrown. An owner a factory returns while closing
+  the scope is no longer disposed a second time when the scope already closed it, and a parent detaches its children
+  before closing them instead of letting each one search the list.
+- A second token-less `hydrate()` keeps an entry named `__proto__` that the first payload did not carry, instead of
+  running the inherited setter and losing it.
+- `flush(scope)` recognises a scope by its `Symbol.for` visit protocol rather than `instanceof`, so a scope made by the
+  ESM copy of the package is flushed by the CJS copy's `flush()` (and the other way round) instead of silently
+  doing nothing.
 
 ## [0.3.0] - 2026-11-17
 

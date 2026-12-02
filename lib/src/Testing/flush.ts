@@ -1,6 +1,8 @@
 import {Carburetor} from '../Carburetor/Store/Carburetor';
-import {CarburetorScope} from '../Carburetor/Component/Scope/CarburetorScope';
-import {CARBURETOR_FLUSH, CARBURETOR_PERSIST_DRAIN, SCOPE_TESTING_VISIT} from '../Carburetor/Store/Utils/Models';
+import type {CarburetorScope} from '../Carburetor/Component/Scope/CarburetorScope';
+import {
+    CARBURETOR_FLUSH, CARBURETOR_PERSIST_DRAIN, ITestingScopeVisit, SCOPE_TESTING_VISIT,
+} from '../Carburetor/Store/Utils/Models';
 
 interface IFlushableStore {
     [CARBURETOR_FLUSH]?: () => boolean;
@@ -12,8 +14,10 @@ interface IFlushableStore {
  * @param target - the store or scope whose pending notifications and persistence should be delivered
  */
 export const flush = <T extends object, E extends object>(target: Carburetor<T, E> | CarburetorScope): void => {
-    if (target instanceof CarburetorScope) {
-        flushStoreTree(target);
+    // By protocol, not `instanceof`: the ESM and the CJS copy of the package each have their own
+    // CarburetorScope, and a scope made by one must still be flushed by the other's flush().
+    if (typeof (target as Partial<ITestingScopeVisit>)[SCOPE_TESTING_VISIT] === 'function') {
+        flushStoreTree(target as unknown as ITestingScopeVisit);
         return;
     }
     const store = target as unknown as IFlushableStore;
@@ -36,7 +40,7 @@ const drainPersistWrites = (store: IFlushableStore): void => {
  *
  * @param scope - the scope whose store tree should be flushed
  */
-const flushStoreTree = (scope: CarburetorScope): void => {
+const flushStoreTree = (scope: ITestingScopeVisit): void => {
     const stores: IFlushableStore[] = [];
     scope[SCOPE_TESTING_VISIT](store => {
         if (store !== null && typeof store === 'object') {

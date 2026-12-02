@@ -34,6 +34,11 @@ export class CarburetorScope implements ITestingScopeVisit {
     protected readonly resolving: string[] = [];
     /** Set once by dispose(); get, set and hydrate refuse afterwards. */
     protected disposed = false;
+    /**
+     * The owners dispose() closed. A factory that closes the scope and returns an object the scope
+     * already owned must not have it closed a second time by get().
+     */
+    private releasedOwners: WeakSet<object> | undefined = undefined;
     /** Live child scopes, closed before this scope's own instances. */
     protected readonly children: CarburetorScope[] = [];
     /** The scope this one was created from by child(), if any. */
@@ -102,7 +107,10 @@ export class CarburetorScope implements ITestingScopeVisit {
         this.resolving.pop();
         if (this.disposed) {
             const disposedError = new Error('CarburetorScope: scope is disposed');
-            try { (created as {dispose?: () => void} | null)?.dispose?.(); } catch { /* the disposed error wins */ }
+            const released = typeof created === 'object' && created !== null && this.releasedOwners?.has(created);
+            if (!released) {
+                try { (created as {dispose?: () => void} | null)?.dispose?.(); } catch { /* the disposed error wins */ }
+            }
             throw disposedError;
         }
         this.instances.set(token.id, created);
@@ -165,19 +173,29 @@ export class CarburetorScope implements ITestingScopeVisit {
         this.disposed = true;
         let failed = false;
         let firstError: unknown;
+        const fail = (error: unknown): void => {
+            if (!failed) { failed = true; firstError = error; }
+        };
         const children = this.children.slice().reverse();
-        children.forEach(child => {
-            try { child.dispose(); } catch (error) { if (!failed) { failed = true; firstError = error; } }
-        });
+        // Detached before they close: each closing child would otherwise search this list for itself.
         this.children.length = 0;
+        children.forEach(child => {
+            try { child.dispose(); } catch (error) { fail(error); }
+        });
         const seen = new Set<unknown>();
         for (let index = this.creationOrder.length - 1; index >= 0; index--) {
             const instance = this.creationOrder[index];
             if (seen.has(instance)) continue;
             seen.add(instance);
-            if (typeof (instance as {dispose?: unknown} | null)?.dispose !== 'function') continue;
-            try { (instance as {dispose: () => void}).dispose(); }
-            catch (error) { if (!failed) { failed = true; firstError = error; } }
+            if (typeof instance === 'object' && instance !== null) {
+                (this.releasedOwners ??= new WeakSet<object>()).add(instance);
+            }
+            try {
+                // Read once, inside the guard: on a getter or a Proxy the read itself may throw,
+                // and one object must not cut the others off.
+                const dispose = (instance as {dispose?: unknown} | null)?.dispose;
+                if (typeof dispose === 'function') dispose.call(instance);
+            } catch (error) { fail(error); }
         }
         this.creationOrder.length = 0;
         this.instances.clear();
@@ -274,7 +292,11 @@ export class CarburetorScope implements ITestingScopeVisit {
                 // Merge: new entries overwrite pending ones for the same key; entries from an
                 // earlier payload under other keys are kept.
                 Object.keys(cloned).forEach((key: string) => {
-                    pending[key] = cloned[key];
+                    // Defined, not assigned: `pending['__proto__'] = value` would run the inherited
+                    // setter and leave no own entry, so get() would never find the payload.
+                    Object.defineProperty(pending, key, {
+                        value: cloned[key], writable: true, enumerable: true, configurable: true,
+                    });
                 });
             }
 

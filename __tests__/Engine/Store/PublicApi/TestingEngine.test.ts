@@ -1,5 +1,6 @@
 import {Carburetor} from '@/Carburetor/Store/Carburetor';
 import {ComponentUpdateThrottle} from '@/Carburetor/Store/Scheduling/ComponentUpdateThrottle';
+import type {CarburetorScope} from '@/Carburetor/Component/Scope/CarburetorScope';
 import {carburetorToken} from '@/Carburetor/Component/Scope/carburetorToken';
 import {transaction} from '@/Carburetor/Store/Transaction/transaction';
 import {updateWave} from '@/Carburetor/Store/Scheduling/UpdateWaveInstance';
@@ -103,6 +104,27 @@ describe('Testing engine', () => {
         flush(root);
         expect(delivered).toEqual(['A1', 'B1', 'A2']);
         root.dispose();
+    });
+
+    // The ESM and the CJS copy of the package each define their own CarburetorScope; only the
+    // Symbol.for visit protocol is shared, so a scope is recognised by it and not by `instanceof`.
+    test('flush delivers the stores of a scope made by another copy of the package', () => {
+        const store = new Counter({n: 0}, delayScheduler());
+        const foreignScope = {
+            [Symbol.for('react-carburetor/v1/testing-scope-visit')]: (visit: (owned: unknown) => void): void => {
+                visit(store);
+            },
+        };
+        let calls = 0;
+
+        store.subscribe(() => calls++);
+        store.setData({n: 1});
+        expect(calls).toBe(0);
+
+        flush(foreignScope as unknown as CarburetorScope);
+
+        expect(calls).toBe(1);
+        store.dispose();
     });
 
     test('flush handles null and primitive overrides', () => {
