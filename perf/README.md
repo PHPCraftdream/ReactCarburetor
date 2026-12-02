@@ -166,7 +166,7 @@ plain object literal — that gate metrics are metrics the scenario actually emi
 3. `npm run build && npm run bench -- --only <area> --runs 3` — everything passes.
 4. Build the pre-improvement baseline (`node perf/harness/baseline.mjs <parent-commit>`) and run
    the same `--only` against it with `--dist`: the mechanism gates must fail there.
-5. `node scripts/checkLayout.mjs`; `node node_modules/oxlint/bin/oxlint --type-aware perf`;
+5. `node scripts/checks/checkLayout.mjs`; `node node_modules/oxlint/bin/oxlint --type-aware perf`;
    `npm run bench -- --lint-gates`.
 
 ### Round 37

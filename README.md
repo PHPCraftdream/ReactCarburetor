@@ -298,7 +298,7 @@ What people who built with it found in the way, and what to do about each.
   (`one-export-per-file`, `max-line-length`, `require-tsdoc` and the rest of
   [Lint rules](#lint-rules)) off. Turn the style rules on only if you want that style. This
   repository also limits every directory to seven entries, but that is its own layout check
-  (`scripts/checkLayout.mjs`), not a lint rule: nothing in the package limits directory size.
+  (`scripts/checks/checkLayout.mjs`), not a lint rule: nothing in the package limits directory size.
 - **No functions in render makes JSX longer.** A closure in `render` is a new function every pass,
   so the child it is handed to sees a changed prop and re-renders, and the collector has more to
   do. Lists are where it shows: instead of `items.map(item => <Row onPick={() => pick(item.id)} />)`,

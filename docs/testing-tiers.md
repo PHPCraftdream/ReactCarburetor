@@ -23,7 +23,7 @@ rstest: __tests__/Engine/Resource
          persist/history, subclass40 Resources, Tooling examples behavior)
 perf areas: resource, cache, views
 - resource subsystem
-node scripts/checkLayout.mjs
+node scripts/checks/checkLayout.mjs
 node node_modules/@rstest/core/bin/rstest.js run \
   __tests__/Engine/Resource \
   __tests__/Engine/Component/Scope.test.tsx \

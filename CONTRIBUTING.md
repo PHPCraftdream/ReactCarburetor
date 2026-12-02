@@ -51,6 +51,13 @@ Three structural rules keep the tree navigable:
 All three rules are checked by `npm run check:layout`, which runs in CI — they are enforced rather than
 remembered.
 
+**Dependency direction** is checked on the import graph of `lib/src` by `npm run check:architecture`, also in CI:
+the engine entry (`Engine/index.ts`) reaches no React, the engine layers never import the React layer, the
+hooks bridge or the testing helpers, runtime code loads `Testing` by type only, the shipped library never
+reaches the demo app, the tests or the benchmarks, and no import cycle exists beyond the two listed in
+`scripts/checks/architecture/policy.mjs`. Relative paths, the `@/` alias and re-exports through an `index.ts`
+all land on the same modules, and a failure prints the chain of imports that causes it.
+
 Singletons live next to their class in a file suffixed with `Instance`
 (`SyncUpdateScheduler.ts` and `SyncUpdateSchedulerInstance.ts`) — two files differing only
 in the first letter's case would collide on case-insensitive filesystems.
@@ -231,6 +238,7 @@ npm run build        # Rslib: bundleless library, bundled lint plugin, declarati
 npm run typecheck    # TypeScript 7, library and plugin
 npm run lint         # oxlint: native rules, type-aware rules, and this project's own 26 (one opt-in)
 npm run check:layout # the three structural rules above
+npm run check:architecture # who may depend on whom in lib/src
 npm test             # Rstest + @testing-library/react
 npm run test:rules   # just the lint rules, when that is what you changed
 npm run check:task   # tiered local check for the files you touched (see docs/testing-tiers.md)

@@ -289,7 +289,7 @@ function referencesDist(path) {
 }
 
 function buildCommands(p, opts) {
-    const cmds = [['node', 'scripts/checkLayout.mjs']];
+    const cmds = [['node', 'scripts/checks/checkLayout.mjs']];
     if (p.rstest.length) {
         if (p.rstest.some(referencesDist)) cmds.push(['check-dist-fresh']);
         cmds.push(['node', 'node_modules/@rstest/core/bin/rstest.js', 'run', ...p.rstest]);

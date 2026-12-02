@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process';
-import {existsSync, readFileSync, statSync} from 'node:fs';
+import {existsSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import * as engine from '@/Engine';
@@ -10,73 +10,30 @@ import * as context from '@/Carburetor/Component/Scope/CarburetorContext';
 import * as childScope from '@/Carburetor/Component/Scope/CarburetorChildScope';
 import * as provider from '@/Carburetor/Component/Scope/CarburetorProvider';
 import * as scoped from '@/Carburetor/Component/ScopedAntiHookComponent';
+import {buildGraph, reach} from '../../../../scripts/checks/architecture/graph.mjs';
+import {POLICY} from '../../../../scripts/checks/architecture/policy.mjs';
+import {entryReach} from '../../../../scripts/checks/architecture/rules.mjs';
 
-const root = fileURLToPath(new URL('../../../', import.meta.url));
-const ENTRY = path.join(root, 'lib/src/Engine/index.ts');
-const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"]([^'"]+)['"]/g;
-const isReact = (specifier: string): boolean => /^react(-dom)?(\/|$)/.test(specifier);
-const REACT_LAYER_FILE =
-    /Component\/(AntiHookComponent|bind|ScopedAntiHookComponent)|Scope\/Carburetor(Context|Provider|ChildScope)/;
-
-/** The module file a relative specifier names, if there is one. */
-const resolveSource = (from: string, specifier: string): string | undefined => {
-    const base = path.resolve(path.dirname(from), specifier);
-
-    return [base, base + '.ts', base + '.tsx', path.join(base, 'index.ts'), path.join(base, 'index.tsx')]
-        .find(candidate => existsSync(candidate) && statSync(candidate).isFile());
-};
-
-/** Every source file reachable from `entry`, and the package specifiers they import. */
-const closure = (entry: string): {files: Set<string>; packages: Map<string, string[]>} => {
-    const files = new Set<string>();
-    const packages = new Map<string, string[]>();
-    const queue = [entry];
-
-    while (queue.length > 0) {
-        const file = queue.pop() as string;
-
-        if (files.has(file)) continue;
-
-        files.add(file);
-
-        for (const match of readFileSync(file, 'utf8').matchAll(SPECIFIER)) {
-            const specifier = match[1];
-
-            if (!specifier.startsWith('.')) {
-                packages.set(specifier, [...(packages.get(specifier) ?? []), path.relative(root, file)]);
-                continue;
-            }
-
-            const target = resolveSource(file, specifier);
-
-            if (target !== undefined) queue.push(target);
-        }
-    }
-
-    return {files, packages};
-};
+const root = fileURLToPath(new URL('../../../../', import.meta.url));
 
 /** Every export the React layer of the main entry adds on top of the engine. */
 const reactLayer = [componentLayer, bind, context, childScope, provider, scoped];
 
 describe('the engine entry point', () => {
     test('reaches no module that imports react or react-dom', () => {
-        const {files, packages} = closure(ENTRY);
-        const reached = [...packages].filter(([specifier]) => isReact(specifier));
+        const graph = buildGraph({root});
+        const files = reach(graph, POLICY.entry.file, ['value', 'type', 'dynamic']);
 
         // A guard against a walker that finds nothing: the closure must hold the real engine.
         expect(files.size).toBeGreaterThan(100);
-        expect([...files].map(file => path.relative(root, file).split(path.sep).join('/')))
-            .toContain('lib/src/Carburetor/Store/Carburetor.ts');
-        expect(reached).toEqual([]);
+        expect(files.has('lib/src/Carburetor/Store/Carburetor.ts')).toBe(true);
+        expect(entryReach(graph, POLICY.entry).filter(({rule}) => rule === 'engine-entry-react-package')).toEqual([]);
     });
 
     test('does not reach the component layer, the scope context, provider or child boundary', () => {
-        const {files} = closure(ENTRY);
-        const reached = [...files].map(file => path.relative(root, file).split(path.sep).join('/'))
-            .filter(file => REACT_LAYER_FILE.test(file));
+        const violations = entryReach(buildGraph({root}), POLICY.entry);
 
-        expect(reached).toEqual([]);
+        expect(violations.filter(({rule}) => rule === 'engine-entry-react-layer')).toEqual([]);
     });
 
     test('is the main entry minus the React layer: nothing is missing and nothing is renamed', () => {

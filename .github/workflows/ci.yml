@@ -93,6 +93,11 @@ jobs:
       - name: Check layout rules
         run: npm run check:layout
 
+      # Who may depend on whom in lib/src: the engine entry stays React-free, no new import cycle,
+      # the shipped library never reaches the demo or the tests (scripts/checks/architecture/policy.mjs).
+      - name: Check architecture
+        run: npm run check:architecture
+
       # Run the plugin's own tests on their own first, so a broken bridge or a broken house-style
       # rule is distinguishable from a broken engine at a glance. They run again as part of the
       # full suite (the `tests` shards below), which costs seconds and is worth the clearer signal.

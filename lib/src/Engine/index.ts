@@ -2,8 +2,9 @@
 // and DevTools, for a server, a CLI, a worker, a test or an adapter for another UI library. It is
 // the package's main entry point minus the React layer (the component base classes, `bind`, the
 // scope context, provider and child boundary), so loading it never loads `react` or `react-dom`.
-// `__tests__/Tooling/checkTask/engineEntry.test.ts` keeps it that way and keeps the two entry
-// points in step: an export added to the main entry must land here or in that list of React modules.
+// `npm run check:architecture` keeps it that way, and
+// `__tests__/Tooling/checkTask/architecture/engineEntry.test.ts` keeps the two entry points in step:
+// an export added to the main entry must land here or in that list of React modules.
 
 export * from '../Carburetor/Models/Base';
 export * from '../Carburetor/Models/Derived';

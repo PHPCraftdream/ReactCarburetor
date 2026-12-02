@@ -172,6 +172,11 @@ jobs:
       - name: Check layout rules
         run: npm run check:layout
 
+      # Who may depend on whom in lib/src: the engine entry stays React-free, no new import cycle,
+      # the shipped library never reaches the demo or the tests (scripts/checks/architecture/policy.mjs).
+      - name: Check architecture
+        run: npm run check:architecture
+
       - name: Test lint rules
         run: npm run test:rules
 
