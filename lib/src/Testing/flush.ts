@@ -42,26 +42,23 @@ const drainPersistWrites = (store: IFlushableStore): void => {
  */
 const flushStoreTree = (scope: ITestingScopeVisit): void => {
     const stores: IFlushableStore[] = [];
-    scope[SCOPE_TESTING_VISIT](store => {
-        if (store !== null && typeof store === 'object') {
-            const candidate = store as IFlushableStore;
-            if (typeof candidate[CARBURETOR_FLUSH] === 'function') stores.push(candidate);
-        }
-    });
+    const known = new Set<IFlushableStore>();
+    // A Set, not `stores.includes`: a round would otherwise cost a scan of every store per store.
+    const collect = (store: unknown): void => {
+        if (store === null || typeof store !== 'object') return;
+        const candidate = store as IFlushableStore;
+        if (typeof candidate[CARBURETOR_FLUSH] !== 'function' || known.has(candidate)) return;
+        known.add(candidate);
+        stores.push(candidate);
+    };
+    scope[SCOPE_TESTING_VISIT](collect);
     for (let round = 0; round < 50; round++) {
         let progressed = false;
         for (const store of stores) {
             progressed = (store[CARBURETOR_FLUSH]?.() ?? false) || progressed;
             drainPersistWrites(store);
         }
-        scope[SCOPE_TESTING_VISIT](store => {
-            if (store !== null && typeof store === 'object') {
-                const candidate = store as IFlushableStore;
-                if (typeof candidate[CARBURETOR_FLUSH] === 'function' && !stores.includes(candidate)) {
-                    stores.push(candidate);
-                }
-            }
-        });
+        scope[SCOPE_TESTING_VISIT](collect);
         if (!progressed) return;
     }
     throw new Error('Testing flush exceeded 50 pending rounds');

@@ -64,6 +64,44 @@ describe('flush', () => {
             scope[Symbol.dispose]();
         }
     });
+
+    test('a store visited several times in one pass is flushed once per round', () => {
+        const scope = createTestScope();
+        let flushes = 0;
+        const store = {[CARBURETOR_FLUSH]: () => { flushes++; return false; }};
+        (scope as unknown as Record<symbol, (callback: (store: unknown) => void) => void>)[
+            SCOPE_TESTING_VISIT
+        ] = callback => {
+            callback(store);
+            callback(store);
+            callback(store);
+        };
+        try {
+            flush(scope);
+            expect(flushes).toBe(1);
+        } finally {
+            scope[Symbol.dispose]();
+        }
+    });
+
+    test('every store of a large tree is flushed once per round', () => {
+        const scope = createTestScope();
+        const counts = Array.from({length: 500}, () => 0);
+        const stores = counts.map((_, index) => ({
+            [CARBURETOR_FLUSH]: () => ++counts[index] === 1,
+        }));
+        (scope as unknown as Record<symbol, (callback: (store: unknown) => void) => void>)[
+            SCOPE_TESTING_VISIT
+        ] = callback => stores.forEach(store => callback(store));
+        try {
+            flush(scope);
+            // The first round progressed, the second found nothing left to do.
+            expect(counts.every(count => count === 2)).toBe(true);
+        } finally {
+            scope[Symbol.dispose]();
+        }
+    });
+
     test('throws after 50 pending rounds', () => {
         const scope = createTestScope();
         let flushes = 0;

@@ -12,6 +12,10 @@ import {createChildScope} from './ChildCarburetorScope';
 
 const quoteKey = (key: string): string => '"' + key + '"';
 
+/** An object or a function: what a WeakSet can hold and what can carry a `dispose` method. */
+const isReference = (value: unknown): value is object =>
+    (typeof value === 'object' && value !== null) || typeof value === 'function';
+
 /**
  * One set of carburetor instances. Create a scope per server request instead of keeping
  * module-level singletons: a singleton on the server is shared by every request, which leaks
@@ -107,7 +111,7 @@ export class CarburetorScope implements ITestingScopeVisit {
         this.resolving.pop();
         if (this.disposed) {
             const disposedError = new Error('CarburetorScope: scope is disposed');
-            const released = typeof created === 'object' && created !== null && this.releasedOwners?.has(created);
+            const released = isReference(created) && this.releasedOwners?.has(created);
             if (!released) {
                 try { (created as {dispose?: () => void} | null)?.dispose?.(); } catch { /* the disposed error wins */ }
             }
@@ -116,13 +120,13 @@ export class CarburetorScope implements ITestingScopeVisit {
         this.instances.set(token.id, created);
         this.attachClock(created);
         if (!this.creationOrder.includes(created)) this.creationOrder.push(created);
-        if (this.lazyHydration !== undefined
-            && Object.prototype.hasOwnProperty.call(this.lazyHydration, token.id)
-            && this.isInspectable(created)) {
+        // Own keys only: a token named like an Object.prototype member must not match.
+        if (this.lazyHydration !== undefined && Object.prototype.hasOwnProperty.call(this.lazyHydration, token.id)) {
             try {
-                // Own keys only: a token named like an Object.prototype member must not match.
+                // Inside the guard with fromJSON: reading the members isInspectable() checks may
+                // throw too (a getter, a Proxy), and the slot must not stay taken then.
                 // Cloned, not adopted — same reason as in the eager hydrate() branch.
-                created.fromJSON(deepClone(this.lazyHydration[token.id]));
+                if (this.isInspectable(created)) created.fromJSON(deepClone(this.lazyHydration[token.id]));
             } catch (error) {
                 // Keep the failed object in creationOrder: it remains scope-owned and must be
                 // disposed even though get() removes its unusable token slot for a later retry.
@@ -153,8 +157,18 @@ export class CarburetorScope implements ITestingScopeVisit {
         }
         this.instances.set(token.id, instance);
         this.attachClock(instance);
-        if (this.lazyHydration !== undefined && Object.prototype.hasOwnProperty.call(this.lazyHydration, token.id)) {
-            delete this.lazyHydration[token.id];
+        this.dropPendingHydration(token.id);
+    }
+
+    /**
+     * Forgets the payload a token-less hydrate() left for a token: a later `set` or an eager
+     * hydrate() supersedes it, and get() must not apply it first.
+     *
+     * @param id - the token id whose pending entry is dropped, if there is one
+     */
+    private dropPendingHydration(id: string): void {
+        if (this.lazyHydration !== undefined && Object.prototype.hasOwnProperty.call(this.lazyHydration, id)) {
+            delete this.lazyHydration[id];
         }
     }
 
@@ -187,9 +201,7 @@ export class CarburetorScope implements ITestingScopeVisit {
             const instance = this.creationOrder[index];
             if (seen.has(instance)) continue;
             seen.add(instance);
-            if (typeof instance === 'object' && instance !== null) {
-                (this.releasedOwners ??= new WeakSet<object>()).add(instance);
-            }
+            if (isReference(instance)) (this.releasedOwners ??= new WeakSet<object>()).add(instance);
             try {
                 // Read once, inside the guard: on a getter or a Proxy the read itself may throw,
                 // and one object must not cut the others off.
@@ -322,6 +334,10 @@ export class CarburetorScope implements ITestingScopeVisit {
             }
 
             claimed.add(token.id);
+
+            // This payload is the newer one: a stale lazy entry for the token would otherwise be
+            // applied by get() first, and a failure of that stale payload would block this one.
+            this.dropPendingHydration(token.id);
 
             const instance = this.get(token);
 

@@ -1,4 +1,6 @@
+import {rstest} from '@rstest/core';
 import {CarburetorScope, carburetorToken, ICarburetorToken} from '@/Carburetor';
+import {SCOPE_TESTING_VISIT} from '@/Carburetor/Store/Utils/Models';
 
 describe('child scope lifecycle', () => {
     test('nested children dispose in reverse order before parent values, continuing on errors', () => {
@@ -97,6 +99,40 @@ describe('child scope lifecycle', () => {
         expect(calls).toBe(1);
     });
 
+    /** A function with a `dispose` method: a callable owner, which is not `typeof` "object". */
+    const callable = (onDispose: () => void): (() => string) =>
+        Object.assign(() => 'callable', {dispose: onDispose});
+
+    test('a function owner is disposed once when a factory closes the scope and returns it', () => {
+        const scope = new CarburetorScope();
+        let calls = 0;
+        const service = callable(() => { calls++; });
+        const owner = carburetorToken(() => service, 'cr4/twice-function-owner');
+        const closer = carburetorToken((own) => {
+            own.dispose();
+
+            return service;
+        }, 'cr4/twice-function-closer');
+
+        scope.get(owner);
+
+        expect(() => scope.get(closer)).toThrow(/disposed/);
+        expect(calls).toBe(1);
+    });
+
+    test('a function a factory made, while closing the scope, is still disposed', () => {
+        const scope = new CarburetorScope();
+        let calls = 0;
+        const closer = carburetorToken((own) => {
+            own.dispose();
+
+            return callable(() => { calls++; });
+        }, 'cr4/twice-function-fresh');
+
+        expect(() => scope.get(closer)).toThrow(/disposed/);
+        expect(calls).toBe(1);
+    });
+
     test('an object a factory made, while closing the scope, is still disposed', () => {
         const scope = new CarburetorScope();
         let calls = 0;
@@ -110,23 +146,40 @@ describe('child scope lifecycle', () => {
         expect(calls).toBe(1);
     });
 
-    test('closing a parent with many children closes them in reverse order', () => {
+    test('closing a parent with many children closes each once, in reverse order, with none left attached', () => {
         const events: string[] = [];
+
+        /** How many instances the parent still reaches, taken while each child is closing. */
+        const reachable: number[] = [];
         const parent = new CarburetorScope();
         const children = Array.from({length: 200}, (_, index) => {
-            const token = carburetorToken(() => ({dispose: () => events.push('c' + index)}), 'cr3/many-' + index);
+            const token = carburetorToken(() => ({
+                dispose: () => {
+                    let reached = 0;
+
+                    parent[SCOPE_TESTING_VISIT](() => { reached++; });
+                    reachable.push(reached);
+                    events.push('c' + index);
+                },
+            }), 'cr3/many-' + index);
             const child = parent.child([token]);
 
             child.get(token);
 
             return child;
         });
+        const closes = children.map(child => rstest.spyOn(child, 'dispose'));
 
         parent.dispose();
 
         expect(events).toEqual(children.map((_, index) => 'c' + (children.length - 1 - index)));
+        // Detached before any of them closes: the parent reaches none of its children's instances
+        // while they close, and closes each of them exactly once.
+        expect(reachable).toEqual(children.map(() => 0));
+        closes.forEach(close => expect(close).toHaveBeenCalledTimes(1));
         // A child closed on its own afterwards finds nothing to detach from and does not throw.
         children.forEach(child => expect(() => child.dispose()).not.toThrow());
+        expect(events).toHaveLength(children.length);
     });
 
     test('a child closed on its own leaves its siblings attached to the parent', () => {
