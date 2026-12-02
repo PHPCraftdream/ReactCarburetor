@@ -9,6 +9,19 @@ class Storage implements IStorageLike {
 }
 const settle = (): Promise<void> => new Promise(resolve => queueMicrotask(resolve));
 
+/** Writes go through the draft, which records them under the escaped path: `a~b` is `a~0b`. */
+class Tilde extends Carburetor<{'a~b': number; other: number}> {
+    public setTilde = (value: number): void => {
+        this.draft['a~b'] = value;
+        this.emitUpdate();
+    };
+
+    public setOther = (value: number): void => {
+        this.draft.other = value;
+        this.emitUpdate();
+    };
+}
+
 class RejectA extends Carburetor<{a: number}> {
     restore(data: {a: number}): void {
         if (data.a < 0) throw Error('reject a');
@@ -131,6 +144,106 @@ describe('partition persistence error and retry paths', () => {
         await settle();
         expect(storage.entries.get('app.a')).toBe('3');
         expect(storage.entries.get('app.b')).toBe('2');
+        stop();
+    });
+
+    test('a partition whose name contains "~" is written when it changes', async () => {
+        const storage = new Storage();
+        const store = new Tilde({'a~b': 1, other: 1});
+        const stop = persist(store, {key: 'app', storage, partitions: ['a~b', 'other']});
+
+        // The first flush seals the baseline: every partition is written once.
+        store.setOther(2);
+        await settle();
+        expect(storage.entries.get('app.a~b')).toBe('1');
+
+        store.setTilde(7);
+        await settle();
+
+        expect(storage.entries.get('app.a~b')).toBe('7');
+        stop();
+    });
+
+    test('a "~" partition changed before a sibling is not lost when the sibling advances the version', async () => {
+        const storage = new Storage();
+        const store = new Tilde({'a~b': 1, other: 1});
+        const stop = persist(store, {key: 'app', storage, partitions: ['a~b', 'other']});
+
+        store.setOther(2);
+        await settle();
+
+        store.setTilde(7);
+        store.setOther(3);
+        await settle();
+        stop();
+
+        // The sibling's write catches the shared version up; only the stored content tells the truth.
+        expect(storage.entries.get('app.a~b')).toBe('7');
+        expect(storage.entries.get('app.other')).toBe('3');
+    });
+
+    test.each(['flush', 'dispose'] as const)(
+        'a partition whose serializer failed is written by %s even though a sibling wrote after it', async how => {
+            const storage = new Storage();
+            const errors: unknown[] = [];
+            let broken = false;
+            class Flaky {
+                toJSON(): string {
+                    if (broken) throw new Error('serialize a');
+
+                    return 'fixed';
+                }
+            }
+            const store = new Carburetor<{a: Flaky; b: number}>({a: new Flaky(), b: 1});
+            const stop = persist(store, {key: 'app', storage, partitions: ['a', 'b'], onError: e => errors.push(e)});
+
+            // Only a fails; b is written after it, which brings the store's shared version up to date.
+            broken = true;
+            store.setData({a: new Flaky(), b: 2});
+            await settle();
+
+            expect(errors.map(e => (e as Error).message)).toEqual(['serialize a']);
+            expect(storage.entries.get('app.b')).toBe('2');
+            expect(storage.entries.has('app.a')).toBe(false);
+
+            // The serializer works again and a is not touched: the attempt that was lost must be made.
+            broken = false;
+            if (how === 'flush') stop.flush();
+            else stop();
+
+            expect(storage.entries.get('app.a')).toBe('"fixed"');
+            expect(errors).toHaveLength(1);
+            stop();
+        },
+    );
+
+    test('a retried serialization failure is reported again, once for each attempt', async () => {
+        const storage = new Storage();
+        const errors: unknown[] = [];
+        let broken = false;
+        class Flaky {
+            toJSON(): string {
+                if (broken) throw new Error('serialize a');
+
+                return 'fixed';
+            }
+        }
+        const store = new Carburetor<{a: Flaky; b: number}>({a: new Flaky(), b: 1});
+        const stop = persist(store, {key: 'app', storage, partitions: ['a', 'b'], onError: e => errors.push(e)});
+
+        broken = true;
+        store.setData({a: new Flaky(), b: 2});
+        await settle();
+        stop.flush();
+
+        expect(errors).toHaveLength(2);
+        expect(storage.entries.has('app.a')).toBe(false);
+
+        broken = false;
+        stop.flush();
+
+        expect(storage.entries.get('app.a')).toBe('"fixed"');
+        expect(errors).toHaveLength(2);
         stop();
     });
 

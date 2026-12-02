@@ -8,6 +8,7 @@ import {
     IDevToolsConnection,
     IDevToolsMessage,
     IInspectable,
+    ICarburetorSubscription,
     transaction,
     waitForUpdate
 } from "@/Carburetor";
@@ -496,6 +497,59 @@ describe('waitForUpdate', () => {
         await updated;
 
         expect(() => carburetor.dispose()).not.toThrow();
+    });
+
+    /** A minimal source: `notify` runs the callback handed to subscribe(), `unsubscribed` records the ids released. */
+    const source = (notifyDuringSubscribe: number): {
+        source: ICarburetorSubscription;
+        unsubscribed: string[];
+        notify: () => void;
+    } => {
+        const unsubscribed: string[] = [];
+        let callback: (() => void) | undefined;
+
+        return {
+            unsubscribed,
+            notify: () => callback?.(),
+            source: {
+                getUID: () => 'custom-source',
+                getVersion: () => 0,
+                subscribe: (listener) => {
+                    callback = listener;
+                    for (let call = 0; call < notifyDuringSubscribe; call++) listener();
+
+                    return 'subscription-1';
+                },
+                unsubscribe: (id) => { unsubscribed.push(id); },
+            },
+        };
+    };
+
+    test('a source that notifies while subscribe() runs resolves it and releases the subscription once', async () => {
+        const {source: custom, unsubscribed} = source(1);
+
+        await expect(waitForUpdate(custom, 60_000)).resolves.toBeUndefined();
+        expect(unsubscribed).toEqual(['subscription-1']);
+    });
+
+    test('several notifications during subscribe() still release the subscription exactly once', async () => {
+        const {source: custom, unsubscribed, notify} = source(3);
+
+        await expect(waitForUpdate(custom, 60_000)).resolves.toBeUndefined();
+        notify();
+        expect(unsubscribed).toEqual(['subscription-1']);
+    });
+
+    test('a source that notifies after subscribe() returned resolves and releases once', async () => {
+        const {source: custom, unsubscribed, notify} = source(0);
+        const updated = waitForUpdate(custom, 60_000);
+
+        expect(unsubscribed).toEqual([]);
+        notify();
+        notify();
+
+        await expect(updated).resolves.toBeUndefined();
+        expect(unsubscribed).toEqual(['subscription-1']);
     });
 
     test('a test clock does not time it out; wall time does', async () => {

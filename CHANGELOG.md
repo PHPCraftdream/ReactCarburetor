@@ -40,6 +40,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   cleanup steps and `didDispose()`, and rethrows the first failure.
 - `createTestClock`: a nested `advance()` no longer sets the time back to the outer call's target, and `advance()`
   throws, as `runAll()` does, when a timer re-arms itself with no delay and time can never reach the target.
+- `persist({partitions})`: a partition whose name contains `~` is notified of its changes (the subscription named it
+  literally, while the engine records `a~b` as `a~0b`), so it is no longer left behind when a sibling's write brings
+  the shared version up to date. A partition whose serialization threw (a throwing `toJSON()`) is retried by the next
+  write, `flush()` or the disposer, as one whose `setItem` threw already was.
+- `persist()`: a `toJSON()` that throws while the restored state is written back at connect goes to `onError` (or the
+  failure handler) instead of ending the call before the subscription exists, so later changes are saved.
+- `waitForUpdate()` accepts a source that notifies while `subscribe()` is still running: it resolves and releases
+  the subscription once, instead of failing with a `ReferenceError` and leaving it registered.
 
 ## [0.3.0] - 2026-11-17
 

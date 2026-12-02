@@ -2,6 +2,7 @@ import {diagnostics} from "../../Store/Diagnostics/DiagnosticsInstance";
 import {ICarburetor} from "../../Models/Store";
 import {IPersistDisposer, IStorageLike, IPersistOptions} from "../../Models/Tooling";
 import {storeLifecycle} from "../../Store/Diagnostics/Internal/StoreLifecycle";
+import {joinPath} from "../../Store/Paths/joinPath";
 import {CARBURETOR_PERSIST_DRAIN} from "../../Store/Utils/Models";
 import {discardStored} from "./DiscardStored";
 import {readFallback} from "./ReadFallback";
@@ -149,6 +150,10 @@ export const persistPartitions = <T extends object>(
             const current = carburetor.toJSON() as Record<string, unknown>;
             value = JSON.stringify(current[branch]);
         } catch (error: unknown) {
+            // A serializer that fails now may work on the next attempt: the partition stays
+            // failed, so the next dispatch, flush() or the disposer retries it even when a
+            // sibling's successful write has since brought the shared version up to date.
+            failed.add(branch);
             if (onError) {
                 onError(error);
             } else {
@@ -265,7 +270,9 @@ export const persistPartitions = <T extends object>(
     const ids = partitions.map((branch: string) =>
         carburetor.subscribe(
             coalesce === false ? () => writeBranch(branch) : () => markDirty(branch),
-            {reads: new Set([branch])}
+            // Writes are recorded under the escaped path (`a~b` is `a~0b`), so the subscription
+            // names the branch the way the engine does; the storage key keeps the name as given.
+            {reads: new Set([joinPath('', branch)])}
         )
     );
     // Undelivered or cancelled publications leave the storage behind; reconcile every

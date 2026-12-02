@@ -22,13 +22,31 @@ export const waitForUpdate = (source: ICarburetorSubscription, timeout: number =
             reject(new Error('waitForUpdate: the store was disposed'));
             return;
         }
-        const id = source.subscribe(
+        let id: string | undefined;
+        let notifiedEarly = false;
+        let finished = false;
+        id = source.subscribe(
             () => {
+                if (finished) return;
+                // A source may notify while subscribe() is still running, before there is an id to
+                // unsubscribe with and before the timer and the release below exist: note it, and
+                // finish once the id is known.
+                if (id === undefined) {
+                    notifiedEarly = true;
+                    return;
+                }
                 settle();
                 resolve();
             },
             EVERY_WRITE
         );
+        const subscription: string = id;
+        if (notifiedEarly) {
+            finished = true;
+            source.unsubscribe(subscription);
+            resolve();
+            return;
+        }
         const timer = setTimeout(() => {
             settle();
             reject(new Error('waitForUpdate: no update within ' + timeout + 'ms'));
@@ -39,9 +57,10 @@ export const waitForUpdate = (source: ICarburetorSubscription, timeout: number =
             reject(new Error('waitForUpdate: the store was disposed'));
         });
         const settle = (): void => {
+            finished = true;
             clearTimeout(timer);
             release();
-            source.unsubscribe(id);
+            source.unsubscribe(subscription);
         };
     });
 };

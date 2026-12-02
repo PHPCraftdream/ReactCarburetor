@@ -242,28 +242,33 @@ export const persist = <T extends object>(
         ? JSON.stringify(carburetor)
         : JSON.stringify({__carburetorVersion: version, data: carburetor.toJSON()});
 
+    // A failing write must reach onError like a failed restore does, and must not cut off the
+    // subscribers notified after this one; the last good entry stays in place.
+    const reportWriteFailure = (error: unknown): void => {
+        if (options.onError) {
+            options.onError(error);
+        } else {
+            // Without a handler the failure still reaches setFailureHandler, in every build.
+            diagnostics.reportFailure(error, 'persist');
+        }
+    };
+
     // Fix up what restore changed (prune, migration, defaults) at connect instead of waiting for
     // the first change. It must not move the throttle window; the previousKeys transfer above
-    // already wrote the new key.
+    // already wrote the new key. Serializing is the caller's code (toJSON) as much as storing is,
+    // so a failure of either is reported the way a later write's is, and persist() still connects.
     if (writeAfterRestore !== 'never' && restoredFromKey && stored !== null) {
-        const value = serialize();
-        if (writeAfterRestore === 'always' || value !== stored) {
-            lastSeenVersion = carburetor.getVersion();
-            try {
+        try {
+            const value = serialize();
+            if (writeAfterRestore === 'always' || value !== stored) {
+                lastSeenVersion = carburetor.getVersion();
                 storage.setItem(key, value);
-            } catch (error: unknown) {
-                if (options.onError) {
-                    options.onError(error);
-                } else {
-                    // Without a handler the failure still reaches setFailureHandler, in every build.
-                    diagnostics.reportFailure(error, 'persist');
-                }
             }
+        } catch (error: unknown) {
+            reportWriteFailure(error);
         }
     }
 
-    // A failing write must reach onError like a failed restore does, and must not cut off the
-    // subscribers notified after this one; the last good entry stays in place.
     const write = (): void => {
         // Mark this version as attempted even on failure: dispose must not retry a failed
         // write, which would report the same error twice.
@@ -273,12 +278,7 @@ export const persist = <T extends object>(
             storage.setItem(key, serialize());
             lastWriteAt = storeLifecycle.now(carburetor);
         } catch (error: unknown) {
-            if (options.onError) {
-                options.onError(error);
-            } else {
-                // Without a handler the failure still reaches setFailureHandler, in every build.
-                diagnostics.reportFailure(error, 'persist');
-            }
+            reportWriteFailure(error);
         }
     };
 
