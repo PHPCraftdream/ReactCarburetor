@@ -344,8 +344,10 @@ impl Scanner<'_> {
 
         let mut depth = 0usize;
         let mut colon = None;
-        for index in span.start as usize..span.end as usize {
-            match self.bytes[index] {
+        let (from, to) = (span.start as usize, span.end as usize);
+        for (offset, &byte) in self.bytes[from..to].iter().enumerate() {
+            let index = from + offset;
+            match byte {
                 b'(' | b'[' => depth += 1,
                 b')' | b']' => depth = depth.saturating_sub(1),
                 b':' if depth == 0 => {
