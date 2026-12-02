@@ -87,8 +87,10 @@ const startWatch = <T, R>(
     onChange: (next: TReadonly<R>, previous: TReadonly<R>) => void
 ): TDisposer => {
     // Taken before the selector runs: a selector that starts watches of its own must not see it.
-    const sink = initialSink?.select === select && initialSink.onChange === onChange ? initialSink : undefined;
+    const pending = initialSink;
     initialSink = undefined;
+    const sink = pending !== undefined && pending.select === select && pending.onChange === onChange
+        ? pending : undefined;
     const id = getUid();
     const views = new PersistentViews();
     const ledger = new ReadLedger();
