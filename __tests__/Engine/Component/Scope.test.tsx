@@ -230,11 +230,19 @@ describe('CarburetorScope', () => {
         expect(scope.get(aToken).getData().value).toEqual(3);
     });
 
+    /**
+     * A token written out by hand: `carburetorToken` reports a name claimed twice, and a test
+     * further down already claims `__proto__`.
+     */
+    const literalProtoToken = (): ICarburetorToken<CounterCarburetor> => ({
+        id: '__proto__', create: () => new CounterCarburetor({value: 0}),
+    });
+
     // A merge that assigns `pending[key] = value` runs the inherited `__proto__` setter instead of
     // storing an own entry, and get() only matches own entries.
     test('a second lazy hydrate keeps a "__proto__" entry the first payload did not have', () => {
         const scope = new CarburetorScope();
-        const protoToken = carburetorToken<CounterCarburetor>(() => new CounterCarburetor({value: 0}), '__proto__');
+        const protoToken = literalProtoToken();
         const aToken = carburetorToken<CounterCarburetor>(() => new CounterCarburetor({value: 0}), 'scope-test/proto');
         const second = JSON.parse('{"__proto__": {"value": 8}}') as Record<string, unknown>;
 
@@ -247,7 +255,7 @@ describe('CarburetorScope', () => {
 
     test('a third lazy hydrate still replaces a "__proto__" entry the second one added', () => {
         const scope = new CarburetorScope();
-        const protoToken = carburetorToken<CounterCarburetor>(() => new CounterCarburetor({value: 0}), '__proto__');
+        const protoToken = literalProtoToken();
 
         scope.hydrate({'scope-test/other': {value: 1}});
         scope.hydrate(JSON.parse('{"__proto__": {"value": 8}}') as Record<string, unknown>);
