@@ -5,12 +5,12 @@ name; [hazards.md](hazards.md) is the same material organised by mistake, with t
 triggers each one, why it is silent at runtime, and where the rule can be wrong.
 
 The recommended rules protect carburetor logic and allocation hygiene. The separately enabled
-`no-hooks` preset adds a component-architecture policy. The plugin registry contains **56 rules**:
+`no-hooks` preset adds a component-architecture policy. The plugin registry contains **57 rules**:
 31 catalogue rules, `require-hoisted-constant`, `max-render-lines`, three `useStoreEffect` rules (`no-store-read-in-effect-deps`,
 `no-inline-store-effect`, `prefer-store-effect`), the `no-unrecognized-base` setup check, the
-optional `no-react-hooks-in-components` policy, five house-style rules, two
+optional `no-react-hooks-in-components` policy, six house-style rules, two
 [folder-size rules](#folder-size-rules-optional-off-by-default), and eleven opt-in
-[functional-class rules](#functional-classes). The native registries also have 56 entries: 44 over
+[functional-class rules](#functional-classes). The native registries also have 57 entries: 45 over
 TypeScript, ten over stylesheets and two over folders. `no-module-level-store` and `one-export-per-file` are off in
 recommended configuration; the functional-class rules are off until a `classes` section turns them on.
 
@@ -223,6 +223,7 @@ until your project changes shape.
 | `max-line-length` | off | A source line longer than the configured limit; house style, opt-in | — |
 | `max-folder-files` | off | A folder holding more files than the configured limit (10); group them into subfolders; CLI only, opt-in | — |
 | `max-folder-dirs` | off | A folder holding more subfolders than the configured limit (10); nest related folders deeper; CLI only, opt-in | — |
+| `require-blank-line-before-tsdoc` | off | A declaration whose TSDoc block has code right above it, with no blank line; house style, opt-in | — |
 | `no-blank-line-after-tsdoc` | off | A blank line between a TSDoc block and the declaration it documents; house style, opt-in | — |
 | `no-parent-import` | off | An import reaching up out of its directory instead of through the configured alias; house style, opt-in | — |
 | `prefer-readonly-array-param` | off | Non-mutating array parameters; opt-in syntactic heuristic | [H37](hazards.md) |
@@ -531,9 +532,9 @@ built-in base and a listed one are never reported. It is `warn` in the recommend
 
 ## House-style rules (optional, off by default)
 
-The five rules below are optional house-style rules native to the Rust binary; their JavaScript
+The six rules below are optional house-style rules native to the Rust binary; their JavaScript
 implementations no longer exist, so the plugin runs them through the same native bridge as every
-other rule. All five are `off` in the recommended preset: a project turns on the ones it wants.
+other rule. All six are `off` in the recommended preset: a project turns on the ones it wants.
 They are configured in `.carburetorrc.json` entries of the form `["warn", {…}]` on the CLI, and the
 same entries work in a plugin host: the bridge hands a rule's own options to the native run. The
 older form still works too — `settings.carburetor.ruleOptions`, keyed by the bare rule name without
@@ -567,6 +568,25 @@ syntax is a configuration error.
 
 Reports a blank line between a TSDoc block and the declaration it documents, where the block stops
 reading as that declaration's documentation. No options.
+
+### `require-blank-line-before-tsdoc`
+
+Requires a blank line above the TSDoc block of a type, interface, enum, function, class, variable
+(a constant, an object, an arrow function) or default export, so each declaration reads with its
+comment as one unit instead of running into the code above it. The fix adds the blank line, in the
+file's own line-ending style. No options.
+
+- **Exempt.** A block that opens the file, follows an opening `{` (a function body, a namespace) or a
+  `case x:` label, or shares a line with the code before it.
+- **Not exempt.** Anything else directly above the block: another statement, an `import`, even a
+  line comment. A blank line made of spaces or tabs counts as blank.
+- **Not covered.** Class members, which have their own rules, and statements that declare nothing
+  (`export { a }`).
+- **Not in the preset.** It is not part of the `house-style` preset; switch it on by name.
+
+```json
+{"rules": {"carburetor/require-blank-line-before-tsdoc": "warn"}}
+```
 
 ### `no-parent-import`
 

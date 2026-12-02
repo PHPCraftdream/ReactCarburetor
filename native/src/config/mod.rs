@@ -113,6 +113,7 @@ pub const DEFAULT_SEVERITIES: &[(&str, Severity)] = &[
     ("require-module-function", Severity::Warn),
     ("require-subscription-disposal", Severity::Warn),
     ("require-super-in-lifecycle", Severity::Error),
+    ("require-blank-line-before-tsdoc", Severity::Off),
     ("require-tsdoc", Severity::Off),
     ("tsdoc-blank-line-before-tags", Severity::Off),
     // The functional-class rules: off here and in the preset; a `classes` section turns every one

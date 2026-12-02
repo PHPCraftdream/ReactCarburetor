@@ -272,7 +272,7 @@ export const HookStatus = () => {
 - **Async resources:** `ResourceCarburetor` (one slot) and `ResourceCache` (many entries;
   `ttl: 30_000` / `maxEntries: 100` defaults) — see [Async resources](#async-resources) and
   [docs/promise-cache.md](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/docs/promise-cache.md).
-- **Lint:** 56 native rules — the hazard catalogue, allocation and component-shape checks,
+- **Lint:** 57 native rules — the hazard catalogue, allocation and component-shape checks,
   house style, folder size, the optional `no-react-hooks-in-components`, and opt-in rules for
   [functional CSS classes](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/docs/functional-classes.md) — see
   [Lint rules](#lint-rules) and
@@ -1683,9 +1683,9 @@ projections.
 The engine trades one class of mistake for another. Nothing here forces a re-render you did not ask
 for — and nothing tells you when a write reaches no subscriber, when a component reads state it never
 subscribed to, or when an effect's cleanup is silently dropped. The plugin and native registries each
-contain 56 rules: 31 catalogue rules, `require-hoisted-constant`, `max-render-lines`, three `useStoreEffect` rules
+contain 57 rules: 31 catalogue rules, `require-hoisted-constant`, `max-render-lines`, three `useStoreEffect` rules
 (`no-store-read-in-effect-deps`, `no-inline-store-effect`, `prefer-store-effect`), the
-`no-unrecognized-base` setup check, the optional `no-react-hooks-in-components` policy, five
+`no-unrecognized-base` setup check, the optional `no-react-hooks-in-components` policy, six
 house-style rules, two folder-size rules, and eleven opt-in rules for [functional CSS classes](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/docs/functional-classes.md)
 in Tailwind v4 projects.
 

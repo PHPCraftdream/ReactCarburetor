@@ -34,6 +34,7 @@ import {maxFolderFiles} from "./Rules/Folders/maxFolderFiles.mts";
 import {maxFolderDirs} from "./Rules/Folders/maxFolderDirs.mts";
 import {noBlankLineAfterTsdoc} from "./Rules/Style/noBlankLineAfterTsdoc.mts";
 import {noParentImport} from "./Rules/Style/noParentImport.mts";
+import {requireBlankLineBeforeTsdoc} from "./Rules/Style/requireBlankLineBeforeTsdoc.mts";
 import {requireTsdoc} from "./Rules/Style/requireTsdoc.mts";
 import {preferReadonlyArrayParam} from "./Rules/Style/preferReadonlyArrayParam.mts";
 import {tsdocBlankLineBeforeTags} from "./Rules/Style/tsdocBlankLineBeforeTags.mts";
@@ -98,6 +99,7 @@ const plugin: IPlugin = {
         'no-blank-line-after-tsdoc': noBlankLineAfterTsdoc,
         'no-parent-import': noParentImport,
         'prefer-readonly-array-param': preferReadonlyArrayParam,
+        'require-blank-line-before-tsdoc': requireBlankLineBeforeTsdoc,
         'require-tsdoc': requireTsdoc,
         'tsdoc-blank-line-before-tags': tsdocBlankLineBeforeTags,
         'no-lifecycle-class-property': noLifecycleClassProperty,

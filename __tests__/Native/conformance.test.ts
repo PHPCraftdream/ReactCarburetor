@@ -163,9 +163,13 @@ const CLASS_RULES: readonly string[] = [
     'require-function-class', 'no-conflicting-classes', 'no-unused-class',
 ].map((name) => `carburetor/${name}`);
 
-/** The folder rules: they read the directory tree, not a file; native/tests/folders.rs covers them. */
-const FOLDER_RULES: readonly string[] = ['max-folder-files', 'max-folder-dirs']
-    .map((name) => `carburetor/${name}`);
+/**
+ * Native-only rules the shared corpus cannot show: the two folder rules read the directory tree, and
+ * the blank-line rule has Rust tests of its own. native/tests/folders.rs and the rules' own tests cover them.
+ */
+const NATIVE_TESTED_RULES: readonly string[] = [
+    'max-folder-files', 'max-folder-dirs', 'require-blank-line-before-tsdoc',
+].map((name) => `carburetor/${name}`);
 
 describe('bridge round-trip: native binary vs the JavaScript plugin bridge', () => {
     test('both implementations report the same diagnostics over the shared corpus', () => {
@@ -190,11 +194,11 @@ describe('bridge round-trip: native binary vs the JavaScript plugin bridge', () 
         // the JS side cannot represent them and their corpus lives in the style test below. The
         // nine functional-class rules are subtracted too: they need a `classes` section and its
         // stylesheets, which this corpus has none of, and native/tests/classes.rs covers them. So
-        // are the two folder rules, which read the directory tree: native/tests/folders.rs.
+        // are the native-tested rules above.
         const catalogue = nativeRegistryRules()
             .map((name) => 'carburetor/' + name)
             .filter((rule) => !STYLE_RULES.includes(rule) && !CLASS_RULES.includes(rule)
-                && !FOLDER_RULES.includes(rule));
+                && !NATIVE_TESTED_RULES.includes(rule));
 
         expect([...seen].sort()).toEqual(catalogue.sort());
     });

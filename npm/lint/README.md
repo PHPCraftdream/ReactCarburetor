@@ -1,6 +1,6 @@
 # @react-carburetor/lint
 
-React Carburetor's native linter: 56 rules for state mistakes, avoidable allocations, component
+React Carburetor's native linter: 57 rules for state mistakes, avoidable allocations, component
 shape, folder size and, opt-in, a functional CSS class methodology for Tailwind v4 stylesheets, run as one process
 over a directory tree instead of once per file through a linter's plugin bridge.
 

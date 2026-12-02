@@ -15,6 +15,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Ignored and never-walked folders and `.git` are not counted; an `overrides` entry naming the folder silences or
   retunes one.
 
+- `carburetor/require-blank-line-before-tsdoc` (`off` in the recommended preset): a type, interface, enum,
+  function, class, variable or default export whose TSDoc block has code right above it is reported at the comment,
+  and `--fix` adds the blank line. A block that opens the file or a block, or shares the line of the code before it,
+  is exempt; class members are not covered. It is not part of the `house-style` preset.
+
 ### Fixed
 
 - The scheduled CI no longer fails on the newest clippy: the CSS parser's colon scan iterates its span instead of

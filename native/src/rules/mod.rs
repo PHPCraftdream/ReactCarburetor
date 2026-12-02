@@ -32,7 +32,7 @@ type Check = fn(&Program<'_>, &Source<'_>, &support::bases::Bases) -> Vec<Diagno
 
 /// Every rule, by the id it reports under. Adding a rule is adding a row; the severity table in
 /// `config.rs` decides whether the row runs at all.
-const REGISTRY: [(&str, Check, bool); 44] = [
+const REGISTRY: [(&str, Check, bool); 45] = [
     (
         classes::require_function_class::RULE,
         classes::require_function_class::check,
@@ -234,6 +234,11 @@ const REGISTRY: [(&str, Check, bool); 44] = [
         false,
     ),
     (
+        style::require_blank_line_before_tsdoc::RULE,
+        style::require_blank_line_before_tsdoc::check,
+        false,
+    ),
+    (
         style::no_parent_import::RULE,
         style::no_parent_import::check,
         false,
@@ -418,9 +423,9 @@ pub(super) fn rule_possible(rule: &str, text: &str, bases: &Bases) -> bool {
         style::prefer_readonly_array_param::RULE => {
             text.contains('[') || text.contains("Array") || text.contains('\\')
         }
-        style::no_blank_line_after_tsdoc::RULE | style::tsdoc_blank_line_before_tags::RULE => {
-            text.contains("/*")
-        }
+        style::no_blank_line_after_tsdoc::RULE
+        | style::require_blank_line_before_tsdoc::RULE
+        | style::tsdoc_blank_line_before_tags::RULE => text.contains("/*"),
         // No static marker: render detection is syntactic, the closure rules reach every class,
         // `require-module-function` at `scope: "all"` reaches every nested function, and
         // `require-tsdoc` reports the comment a file lacks.
