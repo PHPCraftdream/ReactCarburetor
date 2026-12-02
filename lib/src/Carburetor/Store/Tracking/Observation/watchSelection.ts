@@ -50,9 +50,11 @@ let initialSink: IInitialSink | undefined;
 
 /**
  * Starts a watch and also returns the detached selection it began with, so the caller need not run
- * the selector a second time to learn it. The selection is left only by the watch that was started
- * with this very `select` and `onChange`: a store whose `watch` wraps either one, or is not an
- * engine store at all, leaves nothing, and `initial` is `undefined`.
+ * the selector a second time to learn it.
+ *
+ * The selection is left only by the watch that was started with this very `select` and
+ * `onChange`: a store whose `watch` wraps either one, or is not an engine store at all, leaves
+ * nothing, and `initial` is `undefined`.
  *
  * @param select - the selector the watch is started with.
  * @param onChange - the callback the watch is started with.
