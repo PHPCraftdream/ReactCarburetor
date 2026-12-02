@@ -60,7 +60,7 @@ let initialSink: IInitialSink | undefined;
  * @param onChange - the callback the watch is started with.
  * @param start - calls `store.watch(select, onChange)` and returns its disposer.
  */
-export const watchWithInitial = <R>(
+const watchWithInitial = <R>(
     select: unknown, onChange: unknown, start: () => TDisposer
 ): {stop: TDisposer; initial: {value: TReadonly<R>} | undefined} => {
     const sink: IInitialSink = {select, onChange, filled: false, value: undefined};
@@ -81,7 +81,7 @@ export const watchWithInitial = <R>(
  * @param select - computes the selected value.
  * @param onChange - receives changed detached values.
  */
-export const watchSelection = <T, R>(
+const startWatch = <T, R>(
     source: ICarburetorSubscription & {read: (record: TPathRecorder) => TReadonly<T>},
     select: TSelector<T, R>,
     onChange: (next: TReadonly<R>, previous: TReadonly<R>) => void
@@ -193,3 +193,9 @@ export const watchSelection = <T, R>(
         source.unsubscribe(id);
     };
 };
+
+/**
+ * Subscribes to a selected value with a read set that follows conditional branches.
+ * `watchSelection.withInitial` also hands back the detached selection the watch began with.
+ */
+export const watchSelection = Object.assign(startWatch, {withInitial: watchWithInitial});

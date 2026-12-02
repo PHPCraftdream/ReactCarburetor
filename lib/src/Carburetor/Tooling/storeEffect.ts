@@ -3,7 +3,7 @@ import {IComputed} from "../Models/Derived";
 import {ICarburetor, TSelector} from "../Models/Store";
 import {IStoreEffect} from "../Models/Tooling";
 import {watchComputed} from "../Derived/watchComputed";
-import {watchWithInitial} from "../Store/Tracking/Observation/watchSelection";
+import {watchSelection} from "../Store/Tracking/Observation/watchSelection";
 import {reportDeliveryFailure} from "../Store/Diagnostics/reportDeliveryFailure";
 
 /** Runs one effect may chain by changing the store it follows before the rest are dropped. */
@@ -145,7 +145,7 @@ export const storeEffect: IStoreEffect = (
     // The watch already ran the selector and holds its detached result: the first run takes that
     // value, as a later run takes the one the watch delivers, instead of selecting a second time.
     return follow<TReadonly<unknown>>(
-        (onChange) => watchWithInitial<unknown>(select, onChange, () => store.watch(select, onChange)),
+        (onChange) => watchSelection.withInitial<unknown>(select, onChange, () => store.watch(select, onChange)),
         () => select(store.getData() as TReadonly<unknown>) as TReadonly<unknown>,
         effect as TStoreEffect<TReadonly<unknown>>
     );
