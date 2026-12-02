@@ -195,10 +195,14 @@ describe('child scope lifecycle', () => {
             return child;
         });
 
+        const closeSecond = rstest.spyOn(children[1], 'dispose');
+
         children[1].dispose();
         parent.dispose();
 
         expect(events).toEqual(['b', 'c', 'a']);
+        // Detached when it closed: the parent did not close it a second time.
+        expect(closeSecond).toHaveBeenCalledTimes(1);
     });
 
     test('closed scopes reject operations and disposed parents reject children', () => {

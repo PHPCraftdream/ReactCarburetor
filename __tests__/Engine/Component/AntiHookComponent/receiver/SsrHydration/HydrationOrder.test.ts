@@ -4,15 +4,21 @@ interface IPayload {
     value: string;
 }
 
-/** An inspectable owner that records what `fromJSON` received and can refuse a payload. */
-const recorder = (log: IPayload[], refuse?: string) => ({
-    toJSON: () => ({}),
-    snapshot: () => ({}),
-    fromJSON: (payload: unknown) => {
-        log.push(payload as IPayload);
-        if ((payload as IPayload).value === refuse) throw new Error('refused ' + refuse);
-    },
-});
+/** An inspectable owner that records what `fromJSON` received, keeps the last payload and can refuse one. */
+const recorder = (log: IPayload[], refuse?: string) => {
+    let current: IPayload | undefined;
+
+    return {
+        current: (): IPayload | undefined => current,
+        toJSON: () => ({}),
+        snapshot: () => ({}),
+        fromJSON: (payload: unknown) => {
+            log.push(payload as IPayload);
+            if ((payload as IPayload).value === refuse) throw new Error('refused ' + refuse);
+            current = payload as IPayload;
+        },
+    };
+};
 
 describe('eager hydrate after a lazy one', () => {
     test('the eager payload replaces the pending one instead of being applied after it', () => {
@@ -69,10 +75,76 @@ describe('eager hydrate after a lazy one', () => {
     });
 });
 
+describe('eager hydrate of tokens that depend on each other', () => {
+    /**
+     * `b` has a stale pending payload that it rejects; the factory of `a` reaches for `b`, so `b`
+     * is created before the hydrate loop gets to it when `a` is listed first.
+     */
+    const hydrateInOrder = (dependentFirst: boolean): void => {
+        const suffix = dependentFirst ? 'a-first' : 'b-first';
+        const bLog: IPayload[] = [];
+        let seenByA: IPayload | undefined;
+        const b = carburetorToken(() => recorder(bLog, 'stale'), 'cr4/dep-b-' + suffix);
+        const a = carburetorToken((own) => {
+            seenByA = own.get(b).current();
+
+            return recorder([]);
+        }, 'cr4/dep-a-' + suffix);
+        const scope = new CarburetorScope();
+
+        scope.hydrate({[b.id]: {value: 'stale'}});
+
+        expect(() => scope.hydrate(
+            {[a.id]: {value: 'a'}, [b.id]: {value: 'fresh'}},
+            dependentFirst ? [a, b] : [b, a]
+        )).not.toThrow();
+
+        // The factory of `a` saw the new payload of `b`, and `b` restored from it exactly once.
+        expect(seenByA).toEqual({value: 'fresh'});
+        expect(bLog).toEqual([{value: 'fresh'}]);
+        expect(scope.get(b).current()).toEqual({value: 'fresh'});
+    };
+
+    test('a token created early by another factory is restored from the new payload', () => {
+        hydrateInOrder(true);
+    });
+
+    test('the result is the same when the dependency is listed first', () => {
+        hydrateInOrder(false);
+    });
+
+    test('a token listed twice is restored once', () => {
+        const log: IPayload[] = [];
+        const token = carburetorToken(() => recorder(log), 'cr4/dep-twice');
+        const scope = new CarburetorScope();
+
+        scope.hydrate({[token.id]: {value: 'fresh'}}, [token, token]);
+
+        expect(log).toEqual([{value: 'fresh'}]);
+    });
+
+    test('a payload staged for a token the failed call did not reach is not left behind', () => {
+        const log: IPayload[] = [];
+        const first = carburetorToken((): object => { throw new Error('first failed'); }, 'cr4/dep-fail-first');
+        const second = carburetorToken(() => recorder(log), 'cr4/dep-fail-second');
+        const scope = new CarburetorScope();
+
+        expect(() => scope.hydrate(
+            {[first.id]: {value: 'one'}, [second.id]: {value: 'two'}}, [first, second]
+        )).toThrow('first failed');
+
+        scope.get(second);
+
+        expect(log).toEqual([]);
+    });
+});
+
 describe('a lazy get that fails leaves the token uncreated', () => {
     /** An owner whose `toJSON` cannot be read until `state.readable` is set: isInspectable() reads it. */
-    const unreadable = (state: {readable: boolean}, events: string[]): object => Object.defineProperty({
-        fromJSON: () => undefined,
+    const unreadable = (
+        state: {readable: boolean}, events: string[], log: IPayload[]
+    ): object => Object.defineProperty({
+        fromJSON: (payload: unknown) => { log.push(payload as IPayload); },
         snapshot: () => ({}),
         dispose: () => events.push('dispose'),
     }, 'toJSON', {
@@ -86,11 +158,12 @@ describe('a lazy get that fails leaves the token uncreated', () => {
     test('an owner whose members cannot be read does not keep the slot, and a later get retries', () => {
         const state = {readable: false};
         const events: string[] = [];
+        const log: IPayload[] = [];
         let made = 0;
         const token = carburetorToken(() => {
             made++;
 
-            return unreadable(state, events);
+            return unreadable(state, events, log);
         }, 'cr4/rollback-members');
         const scope = new CarburetorScope();
 
@@ -98,18 +171,21 @@ describe('a lazy get that fails leaves the token uncreated', () => {
 
         expect(() => scope.get(token)).toThrow('unreadable toJSON');
         expect(scope.has(token)).toBe(false);
+        expect(log).toEqual([]);
 
         state.readable = true;
 
         expect(() => scope.get(token)).not.toThrow();
         expect(made).toBe(2);
         expect(scope.has(token)).toBe(true);
+        // The retry restores from the payload the first attempt never got to deliver.
+        expect(log).toEqual([{value: 'payload'}]);
     });
 
     test('the owner left behind by the failed get is still closed with the scope', () => {
         const state = {readable: false};
         const events: string[] = [];
-        const token = carburetorToken(() => unreadable(state, events), 'cr4/rollback-owned');
+        const token = carburetorToken(() => unreadable(state, events, []), 'cr4/rollback-owned');
         const scope = new CarburetorScope();
 
         scope.hydrate({[token.id]: {value: 'payload'}});
