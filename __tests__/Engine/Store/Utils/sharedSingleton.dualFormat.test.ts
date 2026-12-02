@@ -284,3 +284,80 @@ describe('sharedSingleton keeps carburetorToken names unique across a CJS/ESM sp
         expect(parsed.messages.some((message: string) => message.includes('already exists'))).toBeTruthy();
     });
 });
+
+/**
+ * A store's lifecycle (disposed, finalizers) belongs to the store, not to the copy of the library
+ * that asks: waitForUpdate from one copy must see a store disposed through the other.
+ */
+const SHARED_LIFECYCLE_SCRIPT = `
+const path = require('path');
+
+const toFileUrl = (file) => 'file:///' + path.resolve(file).split(path.sep).join('/');
+const cjsRoot = process.env.CJS_ROOT;
+const esmRoot = process.env.ESM_ROOT;
+
+console.error = () => {};
+
+const outcome = (promise) => promise.then(() => 'resolved', (error) => String(error && error.message));
+
+(async () => {
+    const cjs = require(path.join(cjsRoot, 'Carburetor', 'index.js'));
+    const esm = await import(toFileUrl(path.join(esmRoot, 'Carburetor', 'index.mjs')));
+
+    const cjsStore = new cjs.Carburetor({n: 0});
+    const esmWaitsOnCjs = outcome(esm.waitForUpdate(cjsStore, 200));
+    cjsStore.dispose();
+
+    const esmStore = new esm.Carburetor({n: 0});
+    const cjsWaitsOnEsm = outcome(cjs.waitForUpdate(esmStore, 200));
+    esmStore.dispose();
+
+    const disposedCjs = new cjs.Carburetor({n: 0});
+    disposedCjs.dispose();
+    const disposedEsm = new esm.Carburetor({n: 0});
+    disposedEsm.dispose();
+
+    process.stdout.write(JSON.stringify({
+        esmWaitsOnCjs: await esmWaitsOnCjs,
+        cjsWaitsOnEsm: await cjsWaitsOnEsm,
+        esmOnDisposedCjs: await outcome(esm.waitForUpdate(disposedCjs, 200)),
+        cjsOnDisposedEsm: await outcome(cjs.waitForUpdate(disposedEsm, 200)),
+    }));
+})().catch((error) => {
+    process.stderr.write(String((error && error.stack) || error));
+    process.exit(1);
+});
+`;
+
+describe('a store lifecycle is shared across a CJS/ESM split', () => {
+    const name = 'waitForUpdate of one copy rejects as disposed, not as a timeout, for a store the other copy disposed';
+
+    test(name, () => {
+        const cjsEntry = path.join(CJS_ROOT, 'Carburetor', 'index.js');
+        const esmEntry = path.join(ESM_ROOT, 'Carburetor', 'index.mjs');
+
+        if (!existsSync(cjsEntry) || !existsSync(esmEntry)) {
+            throw new Error(MISSING_DIST_MESSAGE);
+        }
+
+        const result = spawnSync(process.execPath, ['-e', SHARED_LIFECYCLE_SCRIPT], {
+            encoding: 'utf8',
+            env: {...process.env, CJS_ROOT, ESM_ROOT},
+        });
+
+        if (result.error) {
+            throw result.error;
+        }
+
+        expect(result.status, result.stderr).toEqual(0);
+
+        const disposed = 'waitForUpdate: the store was disposed';
+
+        expect(JSON.parse(result.stdout)).toEqual({
+            esmWaitsOnCjs: disposed,
+            cjsWaitsOnEsm: disposed,
+            esmOnDisposedCjs: disposed,
+            cjsOnDisposedEsm: disposed,
+        });
+    });
+});

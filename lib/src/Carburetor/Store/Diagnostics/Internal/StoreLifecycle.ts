@@ -1,4 +1,5 @@
 import type {ITestClock} from '../../../../Testing/ITestClock';
+import {sharedSingleton} from '../../Utils/sharedSingleton';
 /** A pending owned timer, re-homable between global and clock timelines. */
 interface TimerEntry {
     task: () => void;
@@ -10,21 +11,36 @@ interface TimerEntry {
 }
 /** The disposer of a finalizer that was never registered. */
 const noop = (): void => {};
+/** What is kept for one store: lazy signal, owned timers, disposed flag. */
+interface IStoreState {
+    disposed: boolean;
+    controller?: AbortController;
+    timers?: Set<TimerEntry>;
+    /** Work that must finish with the store, run first at disposal. */
+    finalizers?: Set<() => void>;
+    clock?: ITestClock;
+    /** Wall time minus the clock's time when it was attached: maps the clock onto `Date.now()`'s scale. */
+    origin?: number;
+}
+
+/** The lifecycle state of every store, and how many of them ever got a clock. */
+interface ILifecycleTable {
+    /** Lifecycle state per store, created on first need. */
+    states: WeakMap<object, IStoreState>;
+    /** How many stores ever got a clock; while zero, `now` skips the lookup. */
+    clockedStores: number;
+}
+
 /** Per-store disposal state kept outside the store: lazy signal, owned timers, disposed flag. */
 class StoreLifecycle {
-    /** Lifecycle state per store, created on first need. */
-    private readonly states = new WeakMap<object, {
-        disposed: boolean;
-        controller?: AbortController;
-        timers?: Set<TimerEntry>;
-        /** Work that must finish with the store, run first at disposal. */
-        finalizers?: Set<() => void>;
-        clock?: ITestClock;
-        /** Wall time minus the clock's time when it was attached: maps the clock onto `Date.now()`'s scale. */
-        origin?: number;
-    }>();
-    /** How many stores ever got a clock; while zero, `now` skips the lookup. */
-    private clockedStores = 0;
+    /**
+     * Shared by every copy of the library in the process: a store disposed through one copy is
+     * disposed for a helper of another (an ESM `waitForUpdate` on a CJS store), because the state
+     * belongs to the store, not to the copy that happens to ask.
+     */
+    private readonly table = sharedSingleton('storeLifecycle', (): ILifecycleTable => ({
+        states: new WeakMap<object, IStoreState>(), clockedStores: 0,
+    }));
     /** The error every use after disposal throws. */
     private readonly disposedError = (): Error => new Error('Carburetor: store has been disposed');
     /** Attach a test clock to a real Carburetor store at scope handout.
@@ -39,13 +55,13 @@ class StoreLifecycle {
      */
     public useClock(store: object, clock: ITestClock | undefined): void {
         if (!clock) return;
-        const state = this.states.get(store);
+        const state = this.table.states.get(store);
         if (state?.clock === clock) return;
         // Continuous across the attach: what `now` answers right now stays what it answers next.
         const origin = this.now(store) - clock.now();
-        if (state?.clock === undefined) this.clockedStores++;
+        if (state?.clock === undefined) this.table.clockedStores++;
         if (!state) {
-            this.states.set(store, {disposed: false, clock, origin});
+            this.table.states.set(store, {disposed: false, clock, origin});
             return;
         }
         state.clock = clock;
@@ -61,8 +77,8 @@ class StoreLifecycle {
      * @param store - store whose time is read
      */
     public now(store: object): number {
-        if (this.clockedStores === 0) return Date.now();
-        const state = this.states.get(store);
+        if (this.table.clockedStores === 0) return Date.now();
+        const state = this.table.states.get(store);
         return state?.clock === undefined ? Date.now() : (state.origin as number) + state.clock.now();
     }
 
@@ -100,7 +116,7 @@ class StoreLifecycle {
      *
      * @param store - store whose lifecycle is inspected
      */
-    public isDisposed(store: object): boolean { return this.states.get(store)?.disposed === true; }
+    public isDisposed(store: object): boolean { return this.table.states.get(store)?.disposed === true; }
 
     /**
      * Dispose store resources, then run the cleanup steps, preserving the first failure.
@@ -110,11 +126,11 @@ class StoreLifecycle {
      * even if one throws
      */
     public dispose(store: object, steps: ReadonlyArray<() => void>): void {
-        let state = this.states.get(store);
+        let state = this.table.states.get(store);
         if (state?.disposed) return;
         if (!state) {
             state = {disposed: true};
-            this.states.set(store, state);
+            this.table.states.set(store, state);
         } else state.disposed = true;
         let failed = false;
         let failure: unknown;
@@ -142,8 +158,8 @@ class StoreLifecycle {
      * @param store - store whose abort signal is requested
      */
     public signal(store: object): AbortSignal {
-        const state = this.states.get(store) ?? {disposed: false};
-        this.states.set(store, state);
+        const state = this.table.states.get(store) ?? {disposed: false};
+        this.table.states.set(store, state);
         state.controller ??= new AbortController();
         if (state.disposed && !state.controller.signal.aborted) state.controller.abort();
         return state.controller.signal;
@@ -159,11 +175,11 @@ class StoreLifecycle {
      * @returns a disposer that unregisters the task
      */
     public onDispose(store: object, task: () => void): () => void {
-        let state = this.states.get(store);
+        let state = this.table.states.get(store);
         if (state?.disposed) return noop;
         if (!state) {
             state = {disposed: false};
-            this.states.set(store, state);
+            this.table.states.set(store, state);
         }
         const finalizers = state.finalizers ??= new Set<() => void>();
         finalizers.add(task);
@@ -178,8 +194,8 @@ class StoreLifecycle {
      */
     public after(store: object, ms: number, task: () => void): () => void {
         if (this.isDisposed(store)) throw this.disposedError();
-        const state = this.states.get(store) ?? {disposed: false};
-        this.states.set(store, state);
+        const state = this.table.states.get(store) ?? {disposed: false};
+        this.table.states.set(store, state);
         const timers = state.timers ??= new Set<TimerEntry>();
         const clock = state.clock;
         const entry: TimerEntry = {task, delay: ms, startedAt: 0};

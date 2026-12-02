@@ -1,4 +1,5 @@
 import {ICarburetorSubscription} from "../Models/Store";
+import {diagnostics} from "../Store/Diagnostics/DiagnosticsInstance";
 import {storeLifecycle} from "../Store/Diagnostics/Internal/StoreLifecycle";
 import {WILDCARD_PATH} from "../Store/Paths/WildcardPath";
 
@@ -11,7 +12,11 @@ const EVERY_WRITE = {reads: new Set([WILDCARD_PATH])};
  *
  * The timeout runs on wall time, also for a store on a test clock: it guards the test, it is
  * not part of the store's timeline. A store disposed while waiting, or already disposed, can
- * never update, so the promise rejects at once with `waitForUpdate: the store was disposed`.
+ * never update, so the promise rejects at once with `waitForUpdate: the store was disposed`; this
+ * holds for a store of another copy of the package too (a CJS store waited on from ESM).
+ *
+ * The promise always settles: a source whose `unsubscribe` throws is reported as a teardown
+ * failure and does not keep the promise pending.
  *
  * @param source - subscribed to every update; the subscription is dropped on resolve or timeout
  * @param timeout - milliseconds to wait before rejecting; defaults to 1000
@@ -41,9 +46,17 @@ export const waitForUpdate = (source: ICarburetorSubscription, timeout: number =
             EVERY_WRITE
         );
         const subscription: string = id;
+        // Isolated: whatever the source does when released, the promise below still settles.
+        const unsubscribe = (): void => {
+            try {
+                source.unsubscribe(subscription);
+            } catch (error: unknown) {
+                diagnostics.reportFailure(error, 'teardown');
+            }
+        };
         if (notifiedEarly) {
             finished = true;
-            source.unsubscribe(subscription);
+            unsubscribe();
             resolve();
             return;
         }
@@ -60,7 +73,7 @@ export const waitForUpdate = (source: ICarburetorSubscription, timeout: number =
             finished = true;
             clearTimeout(timer);
             release();
-            source.unsubscribe(subscription);
+            unsubscribe();
         };
     });
 };
