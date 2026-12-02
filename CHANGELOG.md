@@ -20,6 +20,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and `--fix` adds the blank line. A block that opens the file or a block, or shares the line of the code before it,
   is exempt; class members are not covered. It is not part of the `house-style` preset.
 
+### Changed
+
+- The bridge/binary protocol is 3, because the three rules above add rule ids to the contract. A plugin of this
+  version refuses a `carburetor-lint` of protocol 2 (every 0.3.0 binary), as it refuses any binary of another protocol,
+  and asks for a matching one.
+
 ### Fixed
 
 - The scheduled CI no longer fails on the newest clippy: the CSS parser's colon scan iterates its span instead of

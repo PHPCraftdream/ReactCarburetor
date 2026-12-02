@@ -291,8 +291,8 @@ pub(super) fn configured(
             source,
             &config.no_parent_import_roots(),
         ),
-        style::require_tsdoc::RULE => {
-            style::require_tsdoc::check_with_options(program, source, &config.require_tsdoc())
+        style::tsdoc::require_tsdoc::RULE => {
+            style::tsdoc::require_tsdoc::check_with_options(program, source, &config.require_tsdoc())
         }
         classes::require_function_class::RULE => {
             classes::require_function_class::check_with_config(program, source, config)

@@ -229,13 +229,13 @@ const REGISTRY: [(&str, Check, bool); 45] = [
         false,
     ),
     (
-        style::no_blank_line_after_tsdoc::RULE,
-        style::no_blank_line_after_tsdoc::check,
+        style::tsdoc::no_blank_line_after_tsdoc::RULE,
+        style::tsdoc::no_blank_line_after_tsdoc::check,
         false,
     ),
     (
-        style::require_blank_line_before_tsdoc::RULE,
-        style::require_blank_line_before_tsdoc::check,
+        style::tsdoc::require_blank_line_before_tsdoc::RULE,
+        style::tsdoc::require_blank_line_before_tsdoc::check,
         false,
     ),
     (
@@ -249,13 +249,13 @@ const REGISTRY: [(&str, Check, bool); 45] = [
         false,
     ),
     (
-        style::require_tsdoc::RULE,
-        style::require_tsdoc::check,
+        style::tsdoc::require_tsdoc::RULE,
+        style::tsdoc::require_tsdoc::check,
         false,
     ),
     (
-        style::tsdoc_blank_line_before_tags::RULE,
-        style::tsdoc_blank_line_before_tags::check,
+        style::tsdoc::tsdoc_blank_line_before_tags::RULE,
+        style::tsdoc::tsdoc_blank_line_before_tags::check,
         false,
     ),
 ];
@@ -423,9 +423,9 @@ pub(super) fn rule_possible(rule: &str, text: &str, bases: &Bases) -> bool {
         style::prefer_readonly_array_param::RULE => {
             text.contains('[') || text.contains("Array") || text.contains('\\')
         }
-        style::no_blank_line_after_tsdoc::RULE
-        | style::require_blank_line_before_tsdoc::RULE
-        | style::tsdoc_blank_line_before_tags::RULE => text.contains("/*"),
+        style::tsdoc::no_blank_line_after_tsdoc::RULE
+        | style::tsdoc::require_blank_line_before_tsdoc::RULE
+        | style::tsdoc::tsdoc_blank_line_before_tags::RULE => text.contains("/*"),
         // No static marker: render detection is syntactic, the closure rules reach every class,
         // `require-module-function` at `scope: "all"` reaches every nested function, and
         // `require-tsdoc` reports the comment a file lacks.

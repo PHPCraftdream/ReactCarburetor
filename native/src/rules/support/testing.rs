@@ -489,7 +489,7 @@ class Cart extends Carburetor<{count: number}> {
         assert!(possible(lifecycle::no_function_in_render::RULE, ""));
         // A file with no comment at all is exactly what `require-tsdoc` reports.
         assert!(possible(
-            crate::rules::style::require_tsdoc::RULE,
+            crate::rules::style::tsdoc::require_tsdoc::RULE,
             "export function bare() {}"
         ));
 
