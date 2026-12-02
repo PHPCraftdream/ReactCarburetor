@@ -69,7 +69,7 @@ describe('native protocol handshake', () => {
         const binary = path.join('fake', 'bin-new');
 
         try {
-            stubNative({stdout: 'carburetor-lint 0.1.0 protocol 3', status: 0}, cwd);
+            stubNative({stdout: 'carburetor-lint 0.1.0 protocol 4', status: 0}, cwd);
 
             let message = '';
 
@@ -80,7 +80,7 @@ describe('native protocol handshake', () => {
             }
 
             expect(message).toContain(`the native binary at ${binary}`);
-            expect(message).toContain('found: "carburetor-lint 0.1.0 protocol 3"');
+            expect(message).toContain('found: "carburetor-lint 0.1.0 protocol 4"');
             expect(message).toContain('needs protocol 3');
             expect(message).toContain('cargo build --release');
         } finally {
