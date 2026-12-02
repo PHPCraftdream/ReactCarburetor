@@ -127,7 +127,9 @@ class StoreLifecycle {
             try { task(); } catch (error: unknown) { recordFailure(error); }
         });
         try { state.controller?.abort(); } catch (error: unknown) { recordFailure(error); }
-        state.timers?.forEach((entry) => this.cancelEntry(entry));
+        state.timers?.forEach((entry) => {
+            try { this.cancelEntry(entry); } catch (error: unknown) { recordFailure(error); }
+        });
         state.timers?.clear();
         for (const step of steps) {
             try { step(); } catch (error: unknown) { recordFailure(error); }

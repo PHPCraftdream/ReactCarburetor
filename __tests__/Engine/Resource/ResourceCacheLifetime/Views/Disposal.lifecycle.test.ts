@@ -113,6 +113,30 @@ describe('resource disposal', () => {
         },
     );
 
+    test('suspending a warm cache entry throws when the key derivation disposes the cache', async () => {
+        let disposeInKey = false;
+        let calls = 0;
+        const cache: ResourceCache<string, [string]> = new ResourceCache<string, [string]>(() => {
+            calls++;
+            return Promise.resolve('x');
+        }, {
+            key: (name: string): string => {
+                if (disposeInKey) cache.dispose();
+                return name;
+            },
+            ttl: 60_000,
+        });
+
+        await cache.load('warm');
+        // The entry is fresh and still in the cache; only the disposal tells it from a live one.
+        expect(cache.suspend('warm')).toBe('x');
+
+        disposeInKey = true;
+
+        expect(() => cache.suspend('warm')).toThrow('Carburetor: store has been disposed');
+        expect(calls).toBe(1);
+    });
+
     test.each(['resource', 'cache'] as const)(
         'mid-refresh disposal rejects refresh with the disposed error for %s', async type => {
             let calls = 0;

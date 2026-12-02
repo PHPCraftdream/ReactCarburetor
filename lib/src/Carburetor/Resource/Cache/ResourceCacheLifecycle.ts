@@ -91,8 +91,12 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
     public suspend(...args: TArgs): T {
         if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
         const key = this[R.keyOf](args);
+        // The key function is the caller's code and may dispose the cache: a fresh entry must not
+        // be served from a disposed one, the way load() already refuses to.
+        if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
         const entry = this.data.entries[key];
         this[R.touch](key);
+        if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
         if (entry && entry.status === EResourceStatus.Success) {
             if (this[R.isStale](entry) && !entry.failed && !this[R.hasRequest](key)) {
                 void this[R.fetch](key, args, true).catch(noop);

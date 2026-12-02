@@ -30,6 +30,16 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The scheduled CI no longer fails on the newest clippy: the CSS parser's colon scan iterates its span instead of
   indexing `bytes` in a range loop.
+- `UpdateThrottle`: an updater that throws `undefined` no longer takes the rest of its batch with it (it was taken for
+  the infinite-loop guard); a thrown value that cannot be printed, or a `console.error` that throws, no longer leaves
+  the flush timer unarmed, so later updates are delivered again; the timer is released before failures are reported, so
+  an update scheduled from a failure handler gets a window of its own.
+- `ResourceCache.suspend()` checks again after the key function whether the cache was disposed during it, as `load()`
+  does, instead of answering a fresh entry from a disposed cache.
+- Disposing a store whose test clock throws from `clearTimeout()` still cancels the other timers, runs the remaining
+  cleanup steps and `didDispose()`, and rethrows the first failure.
+- `createTestClock`: a nested `advance()` no longer sets the time back to the outer call's target, and `advance()`
+  throws, as `runAll()` does, when a timer re-arms itself with no delay and time can never reach the target.
 
 ## [0.3.0] - 2026-11-17
 

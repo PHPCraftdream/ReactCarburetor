@@ -7,14 +7,30 @@ declare const process: {env: {NODE_ENV?: string}};
 
 const clearEnclosingBatch = (batch: Map<string, TUpdater>): void => batch.clear();
 
+/** Words for a thrown value; never throws, whatever was thrown (a null-prototype object has no string form). */
+const describeFailure = (error: unknown): string => {
+    try {
+        return error instanceof Error ? error.message : String(error);
+    } catch {
+        try {
+            return Object.prototype.toString.call(error);
+        } catch {
+            return 'a value that cannot be printed';
+        }
+    }
+};
+
+/** Reports one isolated failure; reporting is diagnostics, so it must never end a flush. */
 const reportFlushFailure = (error: unknown): void => {
     diagnostics.reportFailure(error, 'update');
-    if (process.env.NODE_ENV !== 'production') {
+    if (process.env.NODE_ENV === 'production') return;
+    try {
         diagnostics.report(
-            'an updater threw while the throttle flushed: ' +
-            (error instanceof Error ? error.message : String(error)) +
+            'an updater threw while the throttle flushed: ' + describeFailure(error) +
             '. The remaining updaters in the batch were run anyway.'
         );
+    } catch {
+        // A console that throws must not take the remaining failures, or the next flush, with it.
     }
 };
 
@@ -115,7 +131,8 @@ export class ComponentUpdateThrottle implements IUpdateScheduler {
         try {
             this.runUpdater(updater);
         } catch (error: unknown) {
-            if (error === this.depthError) {
+            // `throw undefined` is a legal failure, and `depthError` is undefined outside a loop guard.
+            if (this.depthError !== undefined && error === this.depthError) {
                 throw error;
             }
             (this.flushFailures ??= []).push(error);
@@ -183,12 +200,14 @@ export class ComponentUpdateThrottle implements IUpdateScheduler {
             // The Map callback can assign this field outside TypeScript's local flow analysis.
             const failures = this.flushFailures as unknown[] | undefined;
             this.flushFailures = previousFailures;
-            failures?.forEach(reportFlushFailure);
 
             // The handle belongs to the flush that just fired: it has to be dropped even
             // when the flush ends abnormally, or setupTimeout() would see it in place and
             // never arm again — every update after a throwing one would sit queued forever.
+            // It goes before the reports, so a failure handler that schedules an update arms
+            // a window of its own instead of finding the fired handle in place.
             this.clearTimeout();
+            failures?.forEach(reportFlushFailure);
         }
     }
 }

@@ -22,6 +22,62 @@ const token = (id: string): ReturnType<typeof carburetorToken<TimerStore>> => {
 };
 
 describe('createTestClock', () => {
+    test('a nested advance leaves the clock at the later of the two targets', () => {
+        const clock = createTestClock();
+        const seen: number[] = [];
+
+        clock.setTimeout(() => {
+            clock.advance(10);
+            seen.push(clock.now());
+        }, 5);
+        clock.setTimeout(() => seen.push(clock.now()), 12);
+
+        clock.advance(5);
+
+        // The callback saw 15 and the outer advance must not take that back; the timer at 12 ran on the way.
+        expect(seen).toEqual([12, 15]);
+        expect(clock.now()).toBe(15);
+
+        clock.advance(1);
+
+        expect(clock.now()).toBe(16);
+    });
+
+    test('advance fails on a timer that keeps re-arming itself with no delay', () => {
+        const clock = createTestClock();
+        const loop = (): void => { clock.setTimeout(loop, 0); };
+
+        clock.setTimeout(loop, 0);
+
+        expect(() => clock.advance(1)).toThrow('createTestClock.advance: exceeded 10000 timers at one instant');
+        // The failure leaves the clock where the loop was, not past the requested target.
+        expect(clock.now()).toBe(0);
+    });
+
+    test('advance still runs a long chain of timers when time moves between them', () => {
+        const clock = createTestClock();
+        let runs = 0;
+        const tick = (): void => {
+            runs++;
+            clock.setTimeout(tick, 1);
+        };
+
+        clock.setTimeout(tick, 1);
+        clock.advance(25_000);
+
+        expect(runs).toBe(25_000);
+        expect(clock.now()).toBe(25_000);
+    });
+
+    test('runAll keeps its own limit on a recurring timer', () => {
+        const clock = createTestClock();
+        const loop = (): void => { clock.setTimeout(loop, 1); };
+
+        clock.setTimeout(loop, 1);
+
+        expect(() => clock.runAll()).toThrow('createTestClock.runAll: exceeded 10000 timers');
+    });
+
     test('advances exact deadlines once; nested due timers run in deadline/order', () => {
         const clock = createTestClock();
         const seen: string[] = [];

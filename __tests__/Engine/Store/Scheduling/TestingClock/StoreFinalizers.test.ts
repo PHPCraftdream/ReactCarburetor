@@ -1,4 +1,5 @@
 import {storeLifecycle} from '@/Carburetor/Store/Diagnostics/Internal/StoreLifecycle';
+import type {ITestClock} from '@/Testing/ITestClock';
 
 describe('storeLifecycle.onDispose', () => {
     test('finalizers run once, first, before the signal aborts and the steps run', () => {
@@ -46,5 +47,45 @@ describe('storeLifecycle.onDispose', () => {
 
         expect(() => storeLifecycle.dispose(store, [() => seen.push('step')])).toThrow('first');
         expect(seen).toEqual(['second', 'step']);
+    });
+
+    test('a clock that cannot cancel one timer does not stop the rest of the disposal', () => {
+        const store = {};
+        const seen: string[] = [];
+        const cancelled: number[] = [];
+        let ids = 0;
+        const clock = {
+            now: (): number => 0,
+            setTimeout: (): number => ++ids,
+            clearTimeout: (id: number): void => {
+                cancelled.push(id);
+                if (id === 1) throw new Error('clock failed');
+            },
+        } as unknown as ITestClock;
+
+        storeLifecycle.useClock(store, clock);
+        storeLifecycle.after(store, 10, () => seen.push('first timer'));
+        storeLifecycle.after(store, 20, () => seen.push('second timer'));
+
+        expect(() => storeLifecycle.dispose(store, [() => seen.push('step')])).toThrow('clock failed');
+        // The second timer was still cancelled and the cleanup steps (didDispose among them) still ran.
+        expect(cancelled).toEqual([1, 2]);
+        expect(seen).toEqual(['step']);
+        expect(storeLifecycle.isDisposed(store)).toBe(true);
+    });
+
+    test('the first failure wins when a finalizer and a timer cancellation both fail', () => {
+        const store = {};
+        const clock = {
+            now: (): number => 0,
+            setTimeout: (): number => 1,
+            clearTimeout: (): void => { throw new Error('clock failed'); },
+        } as unknown as ITestClock;
+
+        storeLifecycle.useClock(store, clock);
+        storeLifecycle.after(store, 10, () => undefined);
+        storeLifecycle.onDispose(store, () => { throw new Error('finalizer failed'); });
+
+        expect(() => storeLifecycle.dispose(store, [])).toThrow('finalizer failed');
     });
 });
