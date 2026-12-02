@@ -159,6 +159,147 @@ describe('storeEffect', () => {
         expect(store.subscriberCount()).toBe(0);
     });
 
+    test('a change the first run causes waits for that run to return: run, clean, run, clean', () => {
+        const store = new Counter({count: 0, label: 'a'});
+        const seen: string[] = [];
+        const stop = storeEffect(store, selectCount, (count) => {
+            seen.push(`run ${count}`);
+            if (count === 0) store.set(1);
+
+            return (): void => { seen.push(`clean ${count}`); };
+        });
+
+        // The cleanup of the run for 1 is the last one: it must not be overwritten by the first run's.
+        expect(seen).toEqual(['run 0', 'clean 0', 'run 1']);
+
+        stop();
+
+        expect(seen).toEqual(['run 0', 'clean 0', 'run 1', 'clean 1']);
+    });
+
+    test('every run in a chain of changes follows the cleanup of the one before', () => {
+        const store = new Counter({count: 0, label: 'a'});
+        const seen: string[] = [];
+        const stop = storeEffect(store, selectCount, (count) => {
+            seen.push(`run ${count}`);
+            if (count < 3) store.set(count + 1);
+
+            return (): void => { seen.push(`clean ${count}`); };
+        });
+
+        stop();
+
+        expect(seen).toEqual([
+            'run 0', 'clean 0', 'run 1', 'clean 1', 'run 2', 'clean 2', 'run 3', 'clean 3',
+        ]);
+    });
+
+    test('a change a later run causes also waits for its cleanup', () => {
+        const store = new Counter({count: 0, label: 'a'});
+        const seen: string[] = [];
+        const stop = storeEffect(store, selectCount, (count) => {
+            seen.push(`run ${count}`);
+            if (count === 1) store.set(2);
+
+            return (): void => { seen.push(`clean ${count}`); };
+        });
+
+        store.set(1);
+        stop();
+
+        expect(seen).toEqual(['run 0', 'clean 0', 'run 1', 'clean 1', 'run 2', 'clean 2']);
+    });
+
+    test('a chained run that throws is reported and does not reach the caller', () => {
+        const store = new Counter({count: 0, label: 'a'});
+        const reported: unknown[] = [];
+        const original = console.error;
+        console.error = (): void => undefined;
+        diagnostics.setFailureHandler((error) => { reported.push(error); });
+        try {
+            const handle: {stop?: () => void} = {};
+
+            expect(() => {
+                handle.stop = storeEffect(store, selectCount, (count) => {
+                    if (count === 0) store.set(1);
+                    if (count === 1) throw new Error('chained run');
+                });
+            }).not.toThrow();
+            handle.stop?.();
+        } finally {
+            console.error = original;
+            diagnostics.setFailureHandler(undefined);
+        }
+
+        expect(reported.some((entry) => entry instanceof Error && entry.message === 'chained run')).toBe(true);
+        expect(store.subscriberCount()).toBe(0);
+    });
+
+    test('an effect that keeps changing its own store is cut off and reported, not run forever', () => {
+        const store = new Counter({count: 0, label: 'a'});
+        const reported: unknown[] = [];
+        let runs = 0;
+        const original = console.error;
+        console.error = (): void => undefined;
+        diagnostics.setFailureHandler((error) => { reported.push(error); });
+        try {
+            const stop = storeEffect(store, selectCount, (count) => {
+                runs++;
+                store.set(count + 1);
+            });
+
+            stop();
+        } finally {
+            console.error = original;
+            diagnostics.setFailureHandler(undefined);
+        }
+
+        expect(runs).toBeLessThan(2000);
+        expect(reported.some((entry) => entry instanceof Error && /keeps changing/.test(entry.message))).toBe(true);
+    });
+
+    test('the selector runs once when the effect connects', () => {
+        const store = new Counter({count: 3, label: 'a'});
+        let selections = 0;
+        const stop = storeEffect(store, (data) => {
+            selections++;
+
+            return data.count;
+        }, () => undefined);
+
+        expect(selections).toBe(1);
+
+        stop();
+    });
+
+    test('the value of the first run is the one the next run names as previous', () => {
+        const store = new Counter({count: 1, label: 'a'});
+        const values: Array<Readonly<{count: number}>> = [];
+        const previous: unknown[] = [];
+        const stop = storeEffect(store, (data) => ({count: data.count}), (value, before) => {
+            values.push(value);
+            previous.push(before);
+        });
+
+        store.set(2);
+        stop();
+
+        expect(values.map((value) => value.count)).toEqual([1, 2]);
+        expect(previous[1]).toBe(values[0]);
+    });
+
+    test('a store without an engine watch still gets its first run from its own selection', () => {
+        const stand = {
+            getData: () => ({count: 7, label: 'x'}),
+            watch: () => (): void => undefined,
+        } as unknown as Counter;
+        const seen: number[] = [];
+
+        storeEffect(stand, selectCount, (count) => { seen.push(count); });
+
+        expect(seen).toEqual([7]);
+    });
+
     test('is the same function in the engine entry', () => {
         expect(Engine.storeEffect).toBe(storeEffect);
     });

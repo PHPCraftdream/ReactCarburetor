@@ -37,6 +37,42 @@ const runSelector = <T, R>(
     return {value: select(view)};
 };
 
+/** Where one `watchSelection` call leaves its initial detached selection, for a caller that asked. */
+interface IInitialSink {
+    select: unknown;
+    onChange: unknown;
+    filled: boolean;
+    value: unknown;
+}
+
+/** The sink the next `watchSelection` call fills; taken by that call before its selector runs. */
+let initialSink: IInitialSink | undefined;
+
+/**
+ * Starts a watch and also returns the detached selection it began with, so the caller need not run
+ * the selector a second time to learn it. The selection is left only by the watch that was started
+ * with this very `select` and `onChange`: a store whose `watch` wraps either one, or is not an
+ * engine store at all, leaves nothing, and `initial` is `undefined`.
+ *
+ * @param select - the selector the watch is started with.
+ * @param onChange - the callback the watch is started with.
+ * @param start - calls `store.watch(select, onChange)` and returns its disposer.
+ */
+export const watchWithInitial = <R>(
+    select: unknown, onChange: unknown, start: () => TDisposer
+): {stop: TDisposer; initial: {value: TReadonly<R>} | undefined} => {
+    const sink: IInitialSink = {select, onChange, filled: false, value: undefined};
+    const outer = initialSink;
+    initialSink = sink;
+    try {
+        const stop = start();
+
+        return {stop, initial: sink.filled ? {value: sink.value as TReadonly<R>} : undefined};
+    } finally {
+        initialSink = outer;
+    }
+};
+
 /** A watch's read set follows the selector even when its selected value stays unchanged.
  *
  * @param source - the tracked read and subscription source.
@@ -48,6 +84,9 @@ export const watchSelection = <T, R>(
     select: TSelector<T, R>,
     onChange: (next: TReadonly<R>, previous: TReadonly<R>) => void
 ): TDisposer => {
+    // Taken before the selector runs: a selector that starts watches of its own must not see it.
+    const sink = initialSink?.select === select && initialSink.onChange === onChange ? initialSink : undefined;
+    initialSink = undefined;
     const id = getUid();
     const views = new PersistentViews();
     const ledger = new ReadLedger();
@@ -79,6 +118,10 @@ export const watchSelection = <T, R>(
     let patchable = !trace.shared;
     const initialReads = ledger.close(false);
     let previous: R = initial.value;
+    if (sink !== undefined) {
+        sink.value = previous;
+        sink.filled = true;
+    }
     let installed: TCompletedReads = transferCompletedReads(initialReads, id).reads as unknown as TCompletedReads;
 
     const callback = (): void => {

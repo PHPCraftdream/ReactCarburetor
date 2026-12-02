@@ -3,6 +3,17 @@ import {IComputed} from "../Models/Derived";
 import {ICarburetor, TSelector} from "../Models/Store";
 import {IStoreEffect} from "../Models/Tooling";
 import {watchComputed} from "../Derived/watchComputed";
+import {watchWithInitial} from "../Store/Tracking/Observation/watchSelection";
+import {reportDeliveryFailure} from "../Store/Diagnostics/reportDeliveryFailure";
+
+/** Runs one effect may chain by changing the store it follows before the rest are dropped. */
+const MAX_CHAINED_RUNS = 1000;
+
+/** A started subscription: its disposer and, when it is known, the value it began with. */
+interface IStarted<V> {
+    stop: TDisposer;
+    initial?: {value: V} | undefined;
+}
 
 /**
  * Runs a store effect now and after every change, each run after the previous run's cleanup.
@@ -11,19 +22,26 @@ import {watchComputed} from "../Derived/watchComputed";
  * first run that throws stops it again before the error leaves, since no disposer reaches the
  * caller. The returned cleanup stops the subscription and then runs the last run's cleanup.
  *
+ * A change made while an effect runs is held until that effect has returned: its cleanup is only
+ * known then, and the next run must come after it.
+ *
  * @param subscribe - starts watching; its callback gets the new and the previous value
- * @param current - the value right now, read once the subscription exists
+ * @param current - the value right now, read once the subscription exists; used when `subscribe`
+ * did not report the value it began with
  * @param effect - the store effect to run
  */
 const follow = <V>(
-    subscribe: (onChange: (next: V, previous: V) => void) => TDisposer,
+    subscribe: (onChange: (next: V, previous: V) => void) => IStarted<V>,
     current: () => V,
     effect: TStoreEffect<V>
 ): TDisposer => {
     let cleanup: TEffectCleanup | undefined;
+    let running = false;
+    let stopped = false;
+    const queued: Array<{value: V; previous: V | undefined}> = [];
     // A cleanup that throws does not cost the new value its run: the effect still runs, and the
     // first error is rethrown once both are done, so it is reported like any subscriber failure.
-    const run = (value: V, previous: V | undefined): void => {
+    const step = (value: V, previous: V | undefined): void => {
         const prior = cleanup;
         cleanup = undefined;
         let failure: {error: unknown} | undefined;
@@ -40,16 +58,52 @@ const follow = <V>(
         }
         if (failure !== undefined) throw failure.error;
     };
-    const stop = subscribe(run);
+    const run = (value: V, previous: V | undefined): void => {
+        if (running) {
+            queued.push({value, previous});
+            return;
+        }
+        let failure: {error: unknown} | undefined;
+        running = true;
+        try {
+            try {
+                step(value, previous);
+            } catch (error: unknown) {
+                failure = {error};
+            }
+            // Runs caused by the effects themselves, in order. Their failures are isolated as the
+            // engine isolates a subscriber's: reported, not thrown at whoever made the change.
+            for (let index = 0; index < queued.length && !stopped; index++) {
+                if (index >= MAX_CHAINED_RUNS) {
+                    reportDeliveryFailure(new Error(
+                        'storeEffect: the effect keeps changing the store it follows; the runs after '
+                        + MAX_CHAINED_RUNS + ' chained ones were dropped'
+                    ));
+                    break;
+                }
+                try {
+                    step(queued[index].value, queued[index].previous);
+                } catch (error: unknown) {
+                    reportDeliveryFailure(error);
+                }
+            }
+        } finally {
+            queued.length = 0;
+            running = false;
+        }
+        if (failure !== undefined) throw failure.error;
+    };
+    const {stop, initial} = subscribe(run);
 
     try {
-        run(current(), undefined);
+        run(initial === undefined ? current() : initial.value, undefined);
     } catch (error: unknown) {
         stop();
         throw error;
     }
 
     return (): void => {
+        stopped = true;
         stop();
         const prior = cleanup;
         cleanup = undefined;
@@ -79,7 +133,7 @@ export const storeEffect: IStoreEffect = (
         const computed = source as IComputed<unknown>;
 
         return follow(
-            (onChange) => watchComputed(computed, onChange),
+            (onChange) => ({stop: watchComputed(computed, onChange)}),
             () => computed.get(),
             selectOrEffect as TStoreEffect<unknown>
         );
@@ -88,8 +142,10 @@ export const storeEffect: IStoreEffect = (
     const store = source as Pick<ICarburetor<unknown>, 'getData' | 'watch'>;
     const select = selectOrEffect as TSelector<unknown, unknown>;
 
-    return follow(
-        (onChange) => store.watch(select, onChange),
+    // The watch already ran the selector and holds its detached result: the first run takes that
+    // value, as a later run takes the one the watch delivers, instead of selecting a second time.
+    return follow<TReadonly<unknown>>(
+        (onChange) => watchWithInitial<unknown>(select, onChange, () => store.watch(select, onChange)),
         () => select(store.getData() as TReadonly<unknown>) as TReadonly<unknown>,
         effect as TStoreEffect<TReadonly<unknown>>
     );
