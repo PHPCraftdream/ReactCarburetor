@@ -2,7 +2,8 @@ import {IDict, TDisposer} from "../Models/Base";
 import {EDevToolsAction} from "../Models/Enums/EDevToolsAction";
 import {EDevToolsMessageType} from "../Models/Enums/EDevToolsMessageType";
 import {IInspectable} from "../Models/Store";
-import {IDevToolsExtension, IDevToolsMessage, IDevToolsOptions} from "../Models/Tooling";
+import {IDevToolsConnection, IDevToolsExtension, IDevToolsMessage, IDevToolsOptions} from "../Models/Tooling";
+import {diagnostics} from "../Store/Diagnostics/DiagnosticsInstance";
 import {storeLifecycle} from "../Store/Diagnostics/Internal/StoreLifecycle";
 import {getUid} from "../Store/Utils/getUid";
 import {WILDCARD_PATH} from "../Store/Paths/WildcardPath";
@@ -26,6 +27,10 @@ const findExtension = (): IDevToolsExtension | undefined => {
  * Every update publishes one action per notifying store. A time-travel jump is never
  * published back, even when a deferring scheduler delivers the matching update after
  * the jump has been applied. A jump skips a store already disposed and applies to the rest.
+ *
+ * A connection that fails part-way (a store or the extension refuses to subscribe) throws the
+ * original error and leaves no subscription behind: no disposer reaches the caller, so every
+ * subscription already made is undone first.
  *
  * @param carburetors - keyed by name; each name becomes a top-level key of the published state
  * @param options - `extension` replaces the auto-discovered Redux extension, `name` titles the connection
@@ -96,10 +101,6 @@ export const connectDevTools = (carburetors: IDict<IInspectable>, options: IDevT
         connection.send(updateActions[name], composeState());
     };
 
-    names.forEach((name: string) => {
-        carburetors[name].subscribe(() => publish(name), {id: subscriberId, reads: EVERY_WRITE});
-    });
-
     const applyState = (serialized: string | undefined) => {
         if (!serialized) {
             return;
@@ -123,7 +124,7 @@ export const connectDevTools = (carburetors: IDict<IInspectable>, options: IDevT
         }
     };
 
-    const unsubscribeFromExtension = connection.subscribe((message: IDevToolsMessage) => {
+    const onExtensionMessage = (message: IDevToolsMessage): void => {
         if (message.type !== EDevToolsMessageType.Dispatch || !message.payload) {
             return;
         }
@@ -135,7 +136,31 @@ export const connectDevTools = (carburetors: IDict<IInspectable>, options: IDevT
             || action === EDevToolsAction.Rollback) {
             applyState(message.state);
         }
-    });
+    };
+
+    // The names whose subscription was made, so a failure part-way undoes exactly those.
+    const subscribed: string[] = [];
+    let unsubscribeFromExtension: ReturnType<IDevToolsConnection['subscribe']>;
+
+    try {
+        names.forEach((name: string) => {
+            carburetors[name].subscribe(() => publish(name), {id: subscriberId, reads: EVERY_WRITE});
+            subscribed.push(name);
+        });
+
+        unsubscribeFromExtension = connection.subscribe(onExtensionMessage);
+    } catch (error: unknown) {
+        subscribed.forEach((name: string) => {
+            try {
+                carburetors[name].unsubscribe(subscriberId);
+            } catch (rollback: unknown) {
+                // The connection error is the one the caller needs; this one is only reported.
+                diagnostics.reportFailure(rollback, 'teardown');
+            }
+        });
+
+        throw error;
+    }
 
     return () => {
         names.forEach((name: string) => carburetors[name].unsubscribe(subscriberId));
