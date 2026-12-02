@@ -23,5 +23,8 @@ export const withRepo = <T>(files: Record<string, string>, run: (root: string) =
     }
 };
 
+/** Orders two strings by UTF-16 code unit, the order `sort()` uses without an argument. */
+export const byCodeUnit = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
+
 /** The rule ids of a list of violations, in order. */
 export const rulesOf = (violations: {rule: string}[]): string[] => violations.map(({rule}) => rule);

@@ -1,5 +1,5 @@
 import {buildGraph, isTypeOnlyClause, reach, specifiersOf} from '../../../../scripts/checks/architecture/graph.mjs';
-import {withRepo} from './support';
+import {byCodeUnit, withRepo} from './support';
 
 const node = (root: string, file: string) => buildGraph({root}).get(file);
 
@@ -102,7 +102,7 @@ describe('the import graph: where an edge points', () => {
             'lib/src/d.d.ts': 'export declare const d: number;\n',
         }, (root) => buildGraph({root}));
 
-        expect([...graph.keys()].sort()).toEqual(['lib/src/a.ts', 'lib/src/b.tsx', 'lib/src/c.mts']);
+        expect([...graph.keys()].sort(byCodeUnit)).toEqual(['lib/src/a.ts', 'lib/src/b.tsx', 'lib/src/c.mts']);
         expect(graph.get('lib/src/a.ts')?.unresolved).toEqual(['./d']);
     });
 

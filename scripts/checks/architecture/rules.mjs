@@ -8,6 +8,9 @@ import {reach} from './graph.mjs';
 
 const FIELD = {value: 'values', type: 'types', dynamic: 'dynamic'};
 
+/** Orders two strings by UTF-16 code unit, the order `Array.prototype.sort` uses without an argument. */
+const byCodeUnit = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
+
 /**
  * What the engine entry point reaches: nothing of the React layer, and no import of react itself.
  *
@@ -111,7 +114,7 @@ export function valueCycles(graph) {
             group.push(member);
         } while (member !== node);
 
-        if (group.length > 1) found.push(group.sort());
+        if (group.length > 1) found.push(group.sort(byCodeUnit));
     };
 
     for (const node of graph.keys()) if (!index.has(node)) visit(node);
@@ -163,7 +166,7 @@ const sameMembers = (left, right) => left.length === right.length && left.every(
  * @param known - The policy's `knownCycles`: each cycle as the list of its members.
  */
 export function cycleRule(graph, known) {
-    const sorted = known.map((group) => [...group].sort());
+    const sorted = known.map((group) => [...group].sort(byCodeUnit));
     const found = valueCycles(graph);
     const violations = [];
 

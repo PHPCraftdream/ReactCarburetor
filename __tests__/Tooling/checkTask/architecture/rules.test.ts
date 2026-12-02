@@ -1,7 +1,7 @@
 import {buildGraph} from '../../../../scripts/checks/architecture/graph.mjs';
 import {POLICY} from '../../../../scripts/checks/architecture/policy.mjs';
 import {checkArchitecture, formatViolations} from '../../../../scripts/checks/architecture/rules.mjs';
-import {rulesOf, withRepo} from './support';
+import {byCodeUnit, rulesOf, withRepo} from './support';
 
 const NO_CYCLES: typeof POLICY = {...POLICY, knownCycles: []};
 const check = (files: Record<string, string>, policy = NO_CYCLES) => withRepo(
@@ -45,7 +45,8 @@ describe('the engine entry point', () => {
                 "import 'react-dom/client';\nimport 'react/jsx-runtime';\nimport 'reactive-thing';\n",
         });
 
-        expect(violations.map(({chain}) => chain[1]).sort()).toEqual(['react-dom/client', 'react/jsx-runtime']);
+        expect(violations.map(({chain}) => chain[1]).sort(byCodeUnit))
+            .toEqual(['react-dom/client', 'react/jsx-runtime']);
     });
 
     test('a type import of react is reported too: the declarations would need its types', () => {
@@ -85,7 +86,7 @@ describe('forbidden imports', () => {
         });
 
         expect(rulesOf(violations)).toEqual(['engine-layers-stay-below', 'engine-layers-stay-below']);
-        expect(violations.map(({chain}) => chain[0]).sort()).toEqual([
+        expect(violations.map(({chain}) => chain[0]).sort(byCodeUnit)).toEqual([
             'lib/src/Carburetor/Derived/b.ts',
             'lib/src/Carburetor/Store/a.ts',
         ]);
@@ -141,7 +142,8 @@ describe('forbidden imports', () => {
             'perf/run.mjs': 'export {};\n',
         });
 
-        expect(violations.map(({chain}) => chain[1]).sort()).toEqual(['__tests__/helper.ts', 'perf/run.mjs']);
+        expect(violations.map(({chain}) => chain[1]).sort(byCodeUnit))
+            .toEqual(['__tests__/helper.ts', 'perf/run.mjs']);
     });
 
     test('the demo app may import anything, and the shipped dirs may import each other', () => {
