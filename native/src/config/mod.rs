@@ -70,6 +70,8 @@ pub struct RuleSetting {
 /// of truth for strictness — this table exists so the native binary agrees with it by default, and
 /// the conformance corpus is what keeps the two from drifting apart.
 pub const DEFAULT_SEVERITIES: &[(&str, Severity)] = &[
+    ("max-folder-dirs", Severity::Off),
+    ("max-folder-files", Severity::Off),
     ("max-line-length", Severity::Off),
     ("max-render-depth", Severity::Warn),
     ("max-render-lines", Severity::Warn),
@@ -280,6 +282,19 @@ impl Config {
             .map_or(Severity::Off, |(_, severity)| *severity)
     }
 
+    /// Whether `rule` could report anywhere: on by default or by a file override. The run uses it
+    /// to skip a whole pass — the folder walk — that no setting could make report.
+    pub fn may_report(&self, rule: &str) -> bool {
+        let name = bare_name(rule);
+
+        self.severity(name) != Severity::Off
+            || self.overrides.iter().any(|item| {
+                item.rules
+                    .get(name)
+                    .is_some_and(|setting| setting.severity != Severity::Off)
+            })
+    }
+
     /// Command-line override; error on a rule that is not in DEFAULT_SEVERITIES. Options from the
     /// config file survive: the command line argues about strictness, not about options.
     pub fn override_rule(&mut self, rule: &str, severity: Severity) -> Result<(), ConfigError> {
@@ -417,7 +432,10 @@ fn parse_setting_unchecked(
             if rule == "require-module-function" {
                 validate_module_function_options(map)?;
             }
-            if rule == "max-render-depth" || rule == "max-render-lines" {
+            if matches!(
+                rule,
+                "max-render-depth" | "max-render-lines" | "max-folder-files" | "max-folder-dirs"
+            ) {
                 validate_max_options(rule, map)?;
             }
             if rule == "max-line-length" {

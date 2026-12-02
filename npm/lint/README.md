@@ -1,7 +1,7 @@
 # @react-carburetor/lint
 
-React Carburetor's native linter: 54 rules for state mistakes, avoidable allocations, component
-shape and, opt-in, a functional CSS class methodology for Tailwind v4 stylesheets, run as one process
+React Carburetor's native linter: 56 rules for state mistakes, avoidable allocations, component
+shape, folder size and, opt-in, a functional CSS class methodology for Tailwind v4 stylesheets, run as one process
 over a directory tree instead of once per file through a linter's plugin bridge.
 
 ```bash
@@ -65,8 +65,8 @@ carburetor rules (in a stylesheet, the same directives as `/* … */` comments).
 
 **Configuration.** `.carburetorrc.json` holds `rules` (a severity, or `[severity, options]`),
 `ignore`, `overrides`, `componentBases`, `storeBases`, `classes` and `root`; an unknown key fails
-loudly. Six rules take options: `require-module-function` (`scope`), `max-render-depth` and
-`max-render-lines` (`max`), `max-line-length`, `no-parent-import` (`roots`) and `require-tsdoc`.
+loudly. Eight rules take options: `require-module-function` (`scope`), `max-render-depth`,
+`max-render-lines`, `max-folder-files` and `max-folder-dirs` (`max`), `max-line-length`, `no-parent-import` (`roots`) and `require-tsdoc`.
 The `classes` section names the stylesheets and switches on the functional-class rules, which check
 both the CSS and every `className`; see the repository's
 [functional classes guide](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/docs/functional-classes.md).

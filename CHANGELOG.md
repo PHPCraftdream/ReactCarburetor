@@ -5,6 +5,21 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `carburetor/max-folder-files` and `carburetor/max-folder-dirs` (`off` in the recommended preset): a folder that
+  holds more than `max` files, or more than `max` subfolders, directly inside it (10 each by default) is reported on
+  the folder. They are two separate rules, both native and CLI-only, and `["warn", {"max": 15}]` sets either limit.
+  Ignored and never-walked folders and `.git` are not counted; an `overrides` entry naming the folder silences or
+  retunes one.
+
+### Fixed
+
+- The scheduled CI no longer fails on the newest clippy: the CSS parser's colon scan iterates its span instead of
+  indexing `bytes` in a range loop.
+
 ## [0.3.0] - 2026-11-17
 
 ### Added

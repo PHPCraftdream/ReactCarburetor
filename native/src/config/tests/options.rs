@@ -58,3 +58,35 @@ fn command_line_overrides_win_and_validate() {
         .override_rule("no-such-rule", Severity::Error)
         .is_err());
 }
+
+#[test]
+fn folder_limits_default_to_ten_each_and_read_their_own_max() {
+    let defaults = parse("{}").unwrap();
+
+    assert_eq!(defaults.max_folder_files(), 10);
+    assert_eq!(defaults.max_folder_dirs(), 10);
+
+    let tuned = parse(
+        r#"{"rules": {"max-folder-files": ["warn", {"max": 25}], "max-folder-dirs": ["error", {"max": 4}]}}"#,
+    )
+    .unwrap();
+
+    assert_eq!(tuned.max_folder_files(), 25);
+    assert_eq!(tuned.max_folder_dirs(), 4);
+    assert_eq!(tuned.severity("max-folder-files"), Severity::Warn);
+    assert_eq!(
+        tuned.severity("carburetor/max-folder-dirs"),
+        Severity::Error
+    );
+}
+
+#[test]
+fn folder_limits_reject_a_zero_a_wrong_type_and_unknown_keys() {
+    for rule in ["max-folder-files", "max-folder-dirs"] {
+        for bad in [r#"{"max": 0}"#, r#"{"max": "ten"}"#, r#"{"files": 3}"#] {
+            let text = format!(r#"{{"rules": {{"{rule}": ["warn", {bad}]}}}}"#);
+
+            assert!(parse(&text).is_err(), "{rule} {bad}");
+        }
+    }
+}

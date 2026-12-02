@@ -5,12 +5,13 @@ name; [hazards.md](hazards.md) is the same material organised by mistake, with t
 triggers each one, why it is silent at runtime, and where the rule can be wrong.
 
 The recommended rules protect carburetor logic and allocation hygiene. The separately enabled
-`no-hooks` preset adds a component-architecture policy. The plugin registry contains **54 rules**:
+`no-hooks` preset adds a component-architecture policy. The plugin registry contains **56 rules**:
 31 catalogue rules, `require-hoisted-constant`, `max-render-lines`, three `useStoreEffect` rules (`no-store-read-in-effect-deps`,
 `no-inline-store-effect`, `prefer-store-effect`), the `no-unrecognized-base` setup check, the
-optional `no-react-hooks-in-components` policy, five house-style rules, and eleven opt-in
-[functional-class rules](#functional-classes). The native registries also have 54 entries: 44 over
-TypeScript and ten over stylesheets. `no-module-level-store` and `one-export-per-file` are off in
+optional `no-react-hooks-in-components` policy, five house-style rules, two
+[folder-size rules](#folder-size-rules-optional-off-by-default), and eleven opt-in
+[functional-class rules](#functional-classes). The native registries also have 56 entries: 44 over
+TypeScript, ten over stylesheets and two over folders. `no-module-level-store` and `one-export-per-file` are off in
 recommended configuration; the functional-class rules are off until a `classes` section turns them on.
 
 ## Functional component reads
@@ -220,6 +221,8 @@ until your project changes shape.
 | `max-render-depth` | warn | A render whose component tree is deeper than the configured limit; configurable depth | [H35](hazards.md) |
 | `max-render-lines` | warn | A `render()` holding more lines of code than the configured limit (30); move its parts into methods of the component | — |
 | `max-line-length` | off | A source line longer than the configured limit; house style, opt-in | — |
+| `max-folder-files` | off | A folder holding more files than the configured limit (10); group them into subfolders; CLI only, opt-in | — |
+| `max-folder-dirs` | off | A folder holding more subfolders than the configured limit (10); nest related folders deeper; CLI only, opt-in | — |
 | `no-blank-line-after-tsdoc` | off | A blank line between a TSDoc block and the declaration it documents; house style, opt-in | — |
 | `no-parent-import` | off | An import reaching up out of its directory instead of through the configured alias; house style, opt-in | — |
 | `prefer-readonly-array-param` | off | Non-mutating array parameters; opt-in syntactic heuristic | [H37](hazards.md) |
@@ -344,8 +347,8 @@ oxlint's configuration.
 ```
 
 Most rules accept severity only: `error`, `warn` or `off`; `require-module-function` also accepts
-the `scope` option (`"all"` or `"classes"`), `max-render-depth` and `max-render-lines` accept `max`
-(an integer >= 1), and the house-style rules take the options their sections below describe.
+the `scope` option (`"all"` or `"classes"`), `max-render-depth`, `max-render-lines`, `max-folder-files` and
+`max-folder-dirs` accept `max` (an integer >= 1), and the house-style rules take the options their sections below describe.
 Unknown option values, option keys and base-list
 shapes are malformed configuration. Suppress reports with
 `// carburetor-disable-next-line <rule>` or `// carburetor-disable <rule>`; either directive without
@@ -594,3 +597,32 @@ description), `requireFieldDocs` `false` (plain class fields need the doc a func
 
 Requires exactly one blank line between a TSDoc description and its first block tag, so the summary
 paragraph stays visually separate from the tags. No options.
+
+## Folder-size rules (optional, off by default)
+
+Two rules look at the directory tree instead of a file: a folder that holds too many files, or too
+many subfolders, is hard to scan and usually several concerns sharing one place. Each counts only
+what sits directly inside the folder, so a deep tree of small folders passes. Both are `off` in the
+recommended preset and use the `max` option, `10` by default, set per rule.
+
+```json
+{
+  "rules": {
+    "carburetor/max-folder-files": ["warn", {"max": 12}],
+    "carburetor/max-folder-dirs": "warn"
+  }
+}
+```
+
+- **What counts.** Every file, whatever its extension, hidden ones included; a symlink counts as
+  what it points at. Not counted: what the ignore files and the config's `ignore` exclude, the
+  never-walked folders (`node_modules`, `dist`, `target`, `worktrees`) and `.git`.
+- **Where it reports.** On the folder itself, at line 1, column 1 of its path; the message names
+  the count and the limit. There is no autofix: splitting a folder is a design decision.
+- **How to silence one.** A folder has no comments to carry a directive, so use the config: an
+  `overrides` entry whose `files` glob names the folder (`"files": ["src/legacy"]`, not
+  `src/legacy/**`, which names what is inside it) turns the rule off or sets its own `max`, and
+  `ignore` removes a folder from the walk altogether.
+- **Where it runs.** Only through the `carburetor-lint` CLI, which walks the tree. A host that
+  lints one file at a time, and `--stdin`, never report it. The plugin registers both names so
+  a host config can carry them and the preset stays equal to the binary's defaults.

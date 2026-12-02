@@ -31,6 +31,8 @@ export const RECOMMENDED: Readonly<Record<string, 'error' | 'warn' | 'off'>> = {
     'carburetor/max-render-depth': 'warn',
     'carburetor/max-render-lines': 'warn',
     'carburetor/max-line-length': 'off',
+    'carburetor/max-folder-files': 'off',
+    'carburetor/max-folder-dirs': 'off',
     'carburetor/no-blank-line-after-tsdoc': 'off',
     'carburetor/no-parent-import': 'off',
     'carburetor/prefer-readonly-array-param': 'off',

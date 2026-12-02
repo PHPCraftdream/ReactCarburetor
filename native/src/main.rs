@@ -375,6 +375,20 @@ fn lint(options: &Options) -> Result<Vec<Diagnostic>, String> {
         )?,
     });
 
+    // The folder rules read the tree, not a file: skip the second walk unless a setting could make
+    // one of them report.
+    if rules::folders::FOLDER_REGISTRY
+        .iter()
+        .any(|(rule, _)| config.may_report(rule))
+    {
+        let folders = rules::folders::walk::collect_folders(&options.paths, config.ignores())?;
+        diagnostics.extend(rules::folders::check(
+            &folders,
+            &config,
+            &options.overrides,
+        )?);
+    }
+
     sort_diagnostics(&mut diagnostics);
 
     Ok(diagnostics)

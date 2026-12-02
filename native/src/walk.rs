@@ -9,7 +9,7 @@ use ignore::WalkBuilder;
 use crate::NEVER_WALK;
 
 /// The walker's exclusions for one root: the never-walked directories plus the config's patterns.
-fn exclusions(root: &Path, ignores: &[String]) -> Result<Override, String> {
+pub(crate) fn exclusions(root: &Path, ignores: &[String]) -> Result<Override, String> {
     let mut builder = OverrideBuilder::new(root);
 
     // Only negated globs go in, so this stays a blacklist: one positive glob would turn the

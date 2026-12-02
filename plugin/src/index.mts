@@ -30,6 +30,8 @@ import {noHandlerCreatedInRender} from "./Rules/Lifecycle/noHandlerCreatedInRend
 import {maxRenderDepth} from "./Rules/Lifecycle/maxRenderDepth.mts";
 import {maxRenderLines} from "./Rules/Lifecycle/maxRenderLines.mts";
 import {maxLineLength} from "./Rules/Style/maxLineLength.mts";
+import {maxFolderFiles} from "./Rules/Folders/maxFolderFiles.mts";
+import {maxFolderDirs} from "./Rules/Folders/maxFolderDirs.mts";
 import {noBlankLineAfterTsdoc} from "./Rules/Style/noBlankLineAfterTsdoc.mts";
 import {noParentImport} from "./Rules/Style/noParentImport.mts";
 import {requireTsdoc} from "./Rules/Style/requireTsdoc.mts";
@@ -91,6 +93,8 @@ const plugin: IPlugin = {
         'max-render-depth': maxRenderDepth,
         'max-render-lines': maxRenderLines,
         'max-line-length': maxLineLength,
+        'max-folder-files': maxFolderFiles,
+        'max-folder-dirs': maxFolderDirs,
         'no-blank-line-after-tsdoc': noBlankLineAfterTsdoc,
         'no-parent-import': noParentImport,
         'prefer-readonly-array-param': preferReadonlyArrayParam,

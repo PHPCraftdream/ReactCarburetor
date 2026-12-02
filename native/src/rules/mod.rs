@@ -19,6 +19,7 @@ mod dispatch;
 #[path = "support/walk/dispatch/tests.rs"]
 mod dispatch_tests;
 mod effects;
+pub(crate) mod folders;
 mod lifecycle;
 mod setup;
 mod shared;

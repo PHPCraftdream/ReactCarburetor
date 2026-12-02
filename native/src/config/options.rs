@@ -1,5 +1,6 @@
-//! The options of `max-render-depth`, `max-render-lines` and `require-module-function`: how deep
-//! one render's component tree may grow, how many lines one render may hold, and where the
+//! The options of `max-render-depth`, `max-render-lines`, `max-folder-files`, `max-folder-dirs` and
+//! `require-module-function`: how deep one render's component tree may grow, how many lines one
+//! render may hold, how many files and subfolders one folder may hold, and where the
 //! module-function rule looks for its finding.
 
 use super::{malformed, ConfigError};
@@ -9,6 +10,9 @@ pub(crate) const DEFAULT_MAX: u32 = 3;
 
 /// The lines one render may hold when the config file says nothing.
 pub(crate) const DEFAULT_RENDER_LINES: u32 = 30;
+
+/// The files, and separately the subfolders, one folder may hold when the config file says nothing.
+pub(crate) const DEFAULT_FOLDER_ENTRIES: u32 = 10;
 
 impl super::Config {
     /// `max-render-depth`'s one option. `parse` validates the option for this rule, so a stored
@@ -21,6 +25,16 @@ impl super::Config {
     /// `max-render-lines`' one option, validated the same way.
     pub fn max_render_lines(&self) -> u32 {
         self.max_option("max-render-lines", DEFAULT_RENDER_LINES)
+    }
+
+    /// `max-folder-files`' one option, validated the same way.
+    pub fn max_folder_files(&self) -> u32 {
+        self.max_option("max-folder-files", DEFAULT_FOLDER_ENTRIES)
+    }
+
+    /// `max-folder-dirs`' one option, validated the same way.
+    pub fn max_folder_dirs(&self) -> u32 {
+        self.max_option("max-folder-dirs", DEFAULT_FOLDER_ENTRIES)
     }
 
     fn max_option(&self, rule: &str, default: u32) -> u32 {
@@ -38,7 +52,7 @@ impl super::Config {
     }
 }
 
-/// The one option `max-render-depth` and `max-render-lines` take: `max`, an integer from 1 to
+/// The one option `max-render-depth`, `max-render-lines`, `max-folder-files` and `max-folder-dirs` take: `max`, an integer from 1 to
 /// `u32::MAX`. An unknown key or an invalid value is a config error, not a silently ignored one — a
 /// typo'd limit would otherwise read as the default and change what the rule reports.
 pub(super) fn validate_max_options(
