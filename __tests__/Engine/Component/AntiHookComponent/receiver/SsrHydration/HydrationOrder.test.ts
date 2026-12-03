@@ -113,6 +113,54 @@ describe('eager hydrate of tokens that depend on each other', () => {
         hydrateInOrder(false);
     });
 
+    test.each([true, false])('an existing dependency is restored before the new factory runs (dependent first: %s)',
+        dependentFirst => {
+            const suffix = dependentFirst ? 'a-first' : 'b-first';
+            const aLog: IPayload[] = [];
+            const bLog: IPayload[] = [];
+            const scope = new CarburetorScope();
+            const b = carburetorToken(() => recorder(bLog), 'cr4/existing-b-' + suffix);
+            scope.hydrate({[b.id]: {value: 'stale'}});
+            const existingB = scope.get(b);
+
+            let seenByA: IPayload | undefined;
+            const a = carburetorToken(own => {
+                seenByA = own.get(b).current();
+
+                return recorder(aLog);
+            }, 'cr4/new-a-' + suffix);
+
+            scope.hydrate({[a.id]: {value: 'a'}, [b.id]: {value: 'fresh'}}, dependentFirst ? [a, b] : [b, a]);
+
+            expect(seenByA).toEqual({value: 'fresh'});
+            expect(scope.get(b)).toBe(existingB);
+            expect(bLog).toEqual([{value: 'stale'}, {value: 'fresh'}]);
+            expect(aLog).toEqual([{value: 'a'}]);
+        });
+
+    test('a throwing payload getter aborts eager hydration without replacing an earlier pending value', () => {
+        const log: IPayload[] = [];
+        const first = carburetorToken(() => recorder(log), 'cr4/unreadable-first');
+        const second = carburetorToken(() => recorder([]), 'cr4/unreadable-second');
+        const scope = new CarburetorScope();
+        scope.hydrate({[first.id]: {value: 'pending'}});
+        let reads = 0;
+        const state = {
+            [first.id]: {value: 'eager'},
+            get [second.id](): unknown {
+                reads++;
+                throw new Error('unreadable payload');
+            },
+        };
+
+        expect(() => scope.hydrate(state, [first, second])).toThrow('unreadable payload');
+        expect(reads).toBe(1);
+        expect(scope.has(first)).toBe(false);
+        expect(scope.has(second)).toBe(false);
+        expect(scope.get(first).current()).toEqual({value: 'pending'});
+        expect(log).toEqual([{value: 'pending'}]);
+    });
+
     test('a token listed twice is restored once', () => {
         const log: IPayload[] = [];
         const token = carburetorToken(() => recorder(log), 'cr4/dep-twice');

@@ -5,6 +5,7 @@ import {IStoreEffect} from "../Models/Tooling";
 import {watchComputed} from "../Derived/watchComputed";
 import {watchSelection} from "../Store/Tracking/Observation/watchSelection";
 import {reportDeliveryFailure} from "../Store/Diagnostics/reportDeliveryFailure";
+import {diagnostics} from "../Store/Diagnostics/DiagnosticsInstance";
 
 /** Runs one effect may chain by changing the store it follows before the rest are dropped. */
 const MAX_CHAINED_RUNS = 1000;
@@ -18,9 +19,9 @@ interface IStarted<V> {
 /**
  * Runs a store effect now and after every change, each run after the previous run's cleanup.
  *
- * The subscription is made before the first run, so a change the effect itself causes is seen; a
- * first run that throws stops it again before the error leaves, since no disposer reaches the
- * caller. The returned cleanup stops the subscription and then runs the last run's cleanup.
+ * The subscription is made before the first run, so a change the effect itself causes is seen.
+ * If the first run throws, the subscription and any cleanup are disposed before the error leaves.
+ * The returned disposer stops the subscription and then runs the last run's cleanup.
  *
  * A change made while an effect runs is held until that effect has returned: its cleanup is only
  * known then, and the next run must come after it.
@@ -38,6 +39,7 @@ const follow = <V>(
     let cleanup: TEffectCleanup | undefined;
     let running = false;
     let stopped = false;
+    let overflowed = false;
     const queued: Array<{value: V; previous: V | undefined}> = [];
     // A cleanup that throws does not cost the new value its run: the effect still runs, and the
     // first error is rethrown once both are done, so it is reported like any subscriber failure.
@@ -52,15 +54,21 @@ const follow = <V>(
         }
         try {
             const result = effect(value, previous);
-            cleanup = typeof result === 'function' ? result : undefined;
+            if (typeof result === 'function') {
+                if (stopped) result();
+                else cleanup = result;
+            }
         } catch (error: unknown) {
             failure ??= {error};
         }
         if (failure !== undefined) throw failure.error;
     };
     const run = (value: V, previous: V | undefined): void => {
+        if (stopped) return;
         if (running) {
-            queued.push({value, previous});
+            // Keep processed entries until the drain ends, so length counts the whole chain.
+            if (queued.length < MAX_CHAINED_RUNS) queued.push({value, previous});
+            else overflowed = true;
             return;
         }
         let failure: {error: unknown} | undefined;
@@ -74,41 +82,50 @@ const follow = <V>(
             // Runs caused by the effects themselves, in order. Their failures are isolated as the
             // engine isolates a subscriber's: reported, not thrown at whoever made the change.
             for (let index = 0; index < queued.length && !stopped; index++) {
-                if (index >= MAX_CHAINED_RUNS) {
-                    reportDeliveryFailure(new Error(
-                        'storeEffect: the effect keeps changing the store it follows; the runs after '
-                        + MAX_CHAINED_RUNS + ' chained ones were dropped'
-                    ));
-                    break;
-                }
                 try {
                     step(queued[index].value, queued[index].previous);
                 } catch (error: unknown) {
                     reportDeliveryFailure(error);
                 }
             }
+            if (overflowed && !stopped) {
+                reportDeliveryFailure(new Error(
+                    'storeEffect: the effect keeps changing the store it follows; the runs after '
+                    + MAX_CHAINED_RUNS + ' chained ones were dropped'
+                ));
+            }
         } finally {
             queued.length = 0;
+            overflowed = false;
             running = false;
         }
         if (failure !== undefined) throw failure.error;
     };
     const {stop, initial} = subscribe(run);
+    const dispose = (): void => {
+        if (stopped) return;
+        stopped = true;
+        try {
+            stop();
+        } finally {
+            const prior = cleanup;
+            cleanup = undefined;
+            prior?.();
+        }
+    };
 
     try {
         run(initial === undefined ? current() : initial.value, undefined);
     } catch (error: unknown) {
-        stop();
+        try {
+            dispose();
+        } catch (teardown: unknown) {
+            diagnostics.reportFailure(teardown, 'teardown');
+        }
         throw error;
     }
 
-    return (): void => {
-        stopped = true;
-        stop();
-        const prior = cleanup;
-        cleanup = undefined;
-        prior?.();
-    };
+    return dispose;
 };
 
 /**

@@ -287,10 +287,10 @@ export class CarburetorScope implements ITestingScopeVisit {
      * client never resolves are simply unused — no development report is made for them in
      * this mode.
      *
-     * With `tokens` the listed tokens are restored eagerly, as before. The payloads of all of them
-     * are in place before the first factory runs, so the result does not depend on the order of the
-     * list: a token a factory reaches early is created from its new payload, once, and an older
-     * pending payload for any of them is replaced.
+     * With `tokens` the listed tokens are restored eagerly. Before creating new instances,
+     * hydrate updates existing ones and stages the new payloads for the rest. A dependency
+     * therefore gets its new payload once, even when listed after the token that needs it.
+     * If reading a selected payload throws, hydration stops without changing pending state.
      *
      * A payload key matching no token is the reverse case: the server sent data the client has
      * no token for. A client deliberately hydrating a subset makes that legitimate, so it is
@@ -343,46 +343,45 @@ export class CarburetorScope implements ITestingScopeVisit {
         }
 
         const claimed = new Set<string>();
-        const selected: Array<ICarburetorToken<unknown>> = [];
+        const selected: Array<{token: ICarburetorToken<unknown>; value: unknown}> = [];
 
-        tokens.forEach((token: ICarburetorToken<unknown>) => {
+        // Read every selected value before changing scope state: a getter may throw.
+        tokens.forEach(token => {
+            const {id} = token;
             // Own keys only: a token named like an Object.prototype member must not match.
-            if (Object.prototype.hasOwnProperty.call(state, token.id) && !claimed.has(token.id)) {
-                claimed.add(token.id);
-                selected.push(token);
+            if (!claimed.has(id) && Object.prototype.hasOwnProperty.call(state, id)) {
+                selected.push({token, value: state[id]});
+                claimed.add(id);
             }
         });
 
-        // Instances that existed before the call: they are restored below. Every other selected
-        // token is created by get() from its staged payload.
         const existing = new Set<string>();
 
-        // Staged before the first factory runs, not one token at a time: a factory may get() a
-        // token further down the list, and that one must be created from this payload — not from a
-        // stale pending one, which it might reject, nor without any.
-        selected.forEach((token: ICarburetorToken<unknown>) => {
-            if (this.instances.has(token.id)) {
-                existing.add(token.id);
-                this.dropPendingHydration(token.id);
-            } else {
-                this.stagePendingHydration(token.id, state[token.id]);
-            }
-        });
-
         try {
-            selected.forEach((token: ICarburetorToken<unknown>) => {
-                const instance = this.get(token);
-
-                if (existing.has(token.id) && this.isInspectable(instance)) {
-                    // Cloned, not adopted: fromJSON() now takes ownership of what it is handed,
-                    // but `state` here is the caller's own payload, possibly hydrated into
-                    // more than one scope from — independent scopes must not end up sharing it.
-                    instance.fromJSON(deepClone(state[token.id]));
+            // A factory may get() a token further down the list; stage its new payload first.
+            selected.forEach(({token, value}) => {
+                if (this.instances.has(token.id)) {
+                    existing.add(token.id);
+                    this.dropPendingHydration(token.id);
+                } else {
+                    this.stagePendingHydration(token.id, value);
                 }
+            });
+
+            // Restore existing dependencies before starting any new factories from this loop.
+            selected.forEach(({token, value}) => {
+                if (!existing.has(token.id)) return;
+                const instance = this.get(token);
+                // fromJSON takes ownership; the caller's payload may be shared by scopes.
+                if (this.isInspectable(instance)) instance.fromJSON(deepClone(value));
+            });
+
+            selected.forEach(({token}) => {
+                if (!existing.has(token.id)) this.get(token);
             });
         } finally {
             // Used or not reached after a failure, a staged payload does not outlive the call.
-            selected.forEach((token: ICarburetorToken<unknown>) => this.dropPendingHydration(token.id));
+            selected.forEach(({token}) => this.dropPendingHydration(token.id));
         }
 
         if (IS_DEVELOPMENT) {

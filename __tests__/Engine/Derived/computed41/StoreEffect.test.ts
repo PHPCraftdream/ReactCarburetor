@@ -77,6 +77,36 @@ describe('storeEffect', () => {
         expect(store.subscriberCount()).toBe(0);
     });
 
+    test('a first-run error disposes cleanup left by a queued run without replacing the error', () => {
+        const store = new Counter({count: 0, label: 'a'});
+        const failure = new Error('first run failed');
+        const teardown = new Error('queued cleanup failed');
+        const seen: string[] = [];
+        const reported: Array<[unknown, string]> = [];
+        diagnostics.setFailureHandler((error, source) => { reported.push([error, source]); });
+        try {
+            expect(() => storeEffect(store, selectCount, (count) => {
+                seen.push(`run ${count}`);
+                if (count === 0) {
+                    store.set(1);
+                    throw failure;
+                }
+
+                return (): void => {
+                    seen.push(`clean ${count} with ${store.subscriberCount()} subscribers`);
+                    throw teardown;
+                };
+            })).toThrow(failure);
+
+            store.set(2);
+        } finally {
+            diagnostics.setFailureHandler(undefined);
+        }
+
+        expect(seen).toEqual(['run 0', 'run 1', 'clean 1 with 0 subscribers']);
+        expect(reported).toEqual([[teardown, 'teardown']]);
+    });
+
     test('a later run that throws is isolated and the next change runs again', () => {
         const store = new Counter({count: 0, label: 'a'});
         const seen: number[] = [];
@@ -210,6 +240,31 @@ describe('storeEffect', () => {
         expect(seen).toEqual(['run 0', 'clean 0', 'run 1', 'clean 1', 'run 2', 'clean 2']);
     });
 
+    test('stopping inside an effect discards queued runs and cleans up its return once', () => {
+        const store = new Counter({count: 0, label: 'a'});
+        const seen: string[] = [];
+        const stop: () => void = storeEffect(store, selectCount, (count) => {
+            seen.push(`run ${count}`);
+            if (count === 1) {
+                store.set(2);
+                stop();
+                seen.push('stop returned');
+            }
+
+            return (): void => { seen.push(`clean ${count} (subscriptions: ${store.subscriberCount()})`); };
+        });
+
+        store.set(1);
+
+        const expected = ['run 0', 'clean 0 (subscriptions: 1)', 'run 1', 'stop returned',
+            'clean 1 (subscriptions: 0)'];
+        expect(seen).toEqual(expected);
+
+        stop();
+        store.set(3);
+        expect(seen).toEqual(expected);
+    });
+
     test('a chained run that throws is reported and does not reach the caller', () => {
         const store = new Counter({count: 0, label: 'a'});
         const reported: unknown[] = [];
@@ -245,7 +300,7 @@ describe('storeEffect', () => {
         try {
             const stop = storeEffect(store, selectCount, (count) => {
                 runs++;
-                store.set(count + 1);
+                if (count < 1005) store.set(count + 1);
             });
 
             stop();
@@ -254,8 +309,38 @@ describe('storeEffect', () => {
             diagnostics.setFailureHandler(undefined);
         }
 
-        expect(runs).toBeLessThan(2000);
-        expect(reported.some((entry) => entry instanceof Error && /keeps changing/.test(entry.message))).toBe(true);
+        expect(runs).toBe(1001);
+        expect(reported).toEqual([expect.objectContaining({message: expect.stringContaining('keeps changing')})]);
+    });
+
+    test.each([1000, 1005])('a burst of %i changes drains the first 1000 in order', (writes) => {
+        const store = new Counter({count: 0, label: 'a'});
+        const seen: Array<[number, number | undefined]> = [];
+        const reportedAt: number[] = [];
+        const original = console.error;
+        console.error = (): void => undefined;
+        diagnostics.setFailureHandler(() => { reportedAt.push(seen.length); });
+        try {
+            const stop = storeEffect(store, selectCount, (count, previous) => {
+                seen.push([count, previous]);
+                if (count === 0) {
+                    for (let next = 1; next <= writes; next++) store.set(next);
+                }
+            });
+
+            store.set(writes + 1);
+            stop();
+        } finally {
+            console.error = original;
+            diagnostics.setFailureHandler(undefined);
+        }
+
+        expect(seen).toEqual([
+            [0, undefined],
+            ...Array.from({length: 1000}, (_, index) => [index + 1, index]),
+            [writes + 1, writes],
+        ]);
+        expect(reportedAt).toEqual(writes > 1000 ? [1001] : []);
     });
 
     test('the selector runs once when the effect connects', () => {
