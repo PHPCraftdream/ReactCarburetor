@@ -110,7 +110,7 @@ describe('UpdateBatch', () => {
         expect((handled[0][0] as Error).message).toMatch(/exceeded 1000 generated event rounds/);
     });
 
-    test.each(['writes', 'events'])('reports both original %s failures even when formatting or logging throws', lane => {
+    test.each(['writes', 'events'])('reports both %s failures when formatting or logging throws', lane => {
         const batch = new UpdateBatch();
         const unprintable: unknown = Object.create(null);
         const second = new Error('second failure');
