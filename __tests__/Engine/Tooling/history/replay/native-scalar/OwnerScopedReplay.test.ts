@@ -32,6 +32,77 @@ const caught = (action: () => unknown): unknown => {
     return undefined;
 };
 
+describe.each(['undo', 'redo'] as const)('%s before replay', direction => {
+    test.each(['getVersion', 'getData'] as const)('retries the same entry after %s throws once', getter => {
+        const store = new RefusableStore({n: 0, date: new Date(100)});
+        const history = new InspectedHistory(store);
+        store.scalar(1);
+        store.scalar(2);
+        if (direction === 'redo') {
+            expect(history.undo()).toBe(true);
+            expect(history.undo()).toBe(true);
+        }
+        const before = history.inspect();
+        const original = store.getData();
+        const error = new Error(`${getter} failed`);
+        const read = rstest.spyOn(store, getter).mockImplementationOnce(() => { throw error; });
+        try {
+            expect(caught(() => history[direction]())).toBe(error);
+            expect(history.inspect()).toEqual(before);
+            expect(store.getData()).toBe(original);
+            expect(store.getData().n).toBe(direction === 'undo' ? 2 : 0);
+            expect(history[direction]()).toBe(true);
+            expect(store.getData().n).toBe(1);
+            expect(history[direction]()).toBe(true);
+            expect(store.getData().n).toBe(direction === 'undo' ? 0 : 2);
+            expect(history[direction]()).toBe(false);
+        } finally {
+            read.mockRestore();
+            history.disconnect();
+        }
+    });
+
+    test('does not read the store when the source stack is empty', () => {
+        const store = new RefusableStore({n: 0, date: new Date(100)});
+        const history = new InspectedHistory(store);
+        const version = rstest.spyOn(store, 'getVersion');
+        const data = rstest.spyOn(store, 'getData');
+        try {
+            expect(history[direction]()).toBe(false);
+            expect(version).not.toHaveBeenCalled();
+            expect(data).not.toHaveBeenCalled();
+        } finally {
+            version.mockRestore();
+            data.mockRestore();
+            history.disconnect();
+        }
+    });
+
+    test('does not move a different entry when a read reenters history', () => {
+        const store = new RefusableStore({n: 0, date: new Date(100)});
+        const history = new InspectedHistory(store);
+        store.scalar(1);
+        store.scalar(2);
+        if (direction === 'redo') {
+            expect(history.undo()).toBe(true);
+            expect(history.undo()).toBe(true);
+        }
+        const version = rstest.spyOn(store, 'getVersion').mockImplementationOnce(() => {
+            expect(history[direction]()).toBe(true);
+            return store.getVersion();
+        });
+        try {
+            expect(history[direction]()).toBe(false);
+            expect(store.getData().n).toBe(1);
+            expect(history[direction]()).toBe(true);
+            expect(store.getData().n).toBe(direction === 'undo' ? 0 : 2);
+        } finally {
+            version.mockRestore();
+            history.disconnect();
+        }
+    });
+});
+
 // R39-02: a nested refused attempt cannot roll back an already installed outer replay.
 describe.each(['undo', 'redo'] as const)('%s replay attempt ownership', direction => {
     test.each([false, true])('installed observer failure; nested refusal = %s', nested => {

@@ -6,12 +6,23 @@ import {diagnostics} from "../Diagnostics/DiagnosticsInstance";
 // See DevelopmentFlag.ts: the literal member expression is what bundlers substitute.
 declare const process: {env: {NODE_ENV?: string}};
 
+const describeFailure = (error: unknown): string => {
+    try {
+        return String(error instanceof Error ? error.message : error);
+    } catch {
+        return 'a value that cannot be printed';
+    }
+};
+
+const reportBatchDiagnostic = (message: string): void => {
+    try { diagnostics.report(message); } catch { /* Diagnostics must not interrupt delivery. */ }
+};
+
 const reportBatchFailure = (error: unknown): void => {
     diagnostics.reportFailure(error, 'transaction');
     if (process.env.NODE_ENV !== 'production') {
-        diagnostics.report(
-            'a carburetor threw while a transaction was being delivered: ' +
-            (error instanceof Error ? error.message : String(error)) +
+        reportBatchDiagnostic(
+            'a carburetor threw while a transaction was being delivered: ' + describeFailure(error) +
             '. The other carburetors in the batch were notified anyway.'
         );
     }
@@ -19,17 +30,22 @@ const reportBatchFailure = (error: unknown): void => {
 
 /** Delivery rounds one flush tolerates before it declares an infinite write cascade. */
 const MAX_FLUSH_ROUNDS = 1000;
+/** Event generations produced during delivery; the initial queue does not count. */
+const MAX_GENERATED_EVENT_ROUNDS = 1000;
+
+const reportBatchOverflow = (message: string): void => {
+    diagnostics.reportFailure(new Error(message), 'transaction');
+    if (process.env.NODE_ENV !== 'production') {
+        reportBatchDiagnostic(message);
+    }
+};
 
 /** Reports a cascade that never stopped writing stores; the writes still pending were dropped. */
 const reportFlushOverflow = (): void => {
-    const error = new Error(
+    reportBatchOverflow(
         'UpdateBatch: exceeded ' + MAX_FLUSH_ROUNDS + ' delivery rounds. Notified carburetors keep ' +
         'writing carburetors in turn — this is an infinite update loop; the remaining writes were not delivered.'
     );
-    diagnostics.reportFailure(error, 'transaction');
-    if (process.env.NODE_ENV !== 'production') {
-        diagnostics.report(error.message);
-    }
 };
 
 /**
@@ -44,8 +60,8 @@ export class UpdateBatch {
     /** Writes collected per carburetor while the transaction is open, delivered once at flush. */
     protected pending: Map<IInternalSubscriptionProtocol, TPathSet> =
         new Map<IInternalSubscriptionProtocol, TPathSet>();
-    /** Event deliveries deferred until the outermost transaction has flushed. */
-    private afterFlush?: Array<() => void>;
+    /** Deferred deliveries, or the next generation during a drain. */
+    private afterFlush?: Array<(() => void) | undefined>;
     /** Nesting of flushes in progress; deferred events wait for the outermost. */
     private flushDepth = 0;
     /** Guards against re-entering the event drain from a listener. */
@@ -106,15 +122,26 @@ export class UpdateBatch {
 
     /** Delivers deferred events in FIFO order once no transaction or flush is open. */
     private drainEvents(): void {
-        if (this.drainingEvents || this.depth > 0) return;
-        const queue = this.afterFlush;
-        if (!queue?.length) return;
+        if (this.drainingEvents || this.depth > 0 || !this.afterFlush) return;
         this.drainingEvents = true;
-        let cursor = 0;
+        let generationIndex = 0;
         try {
-            while (cursor < queue.length) {
-                const delivery = queue[cursor++];
-                try { delivery(); } catch (error: unknown) { reportBatchFailure(error); }
+            while (this.afterFlush) {
+                if (generationIndex++ > MAX_GENERATED_EVENT_ROUNDS) {
+                    this.afterFlush = undefined;
+                    reportBatchOverflow(
+                        'UpdateBatch: exceeded ' + MAX_GENERATED_EVENT_ROUNDS + ' generated event rounds. ' +
+                        'Event deliveries keep queuing more events; the remaining events were not delivered.'
+                    );
+                    break;
+                }
+                const generation = this.afterFlush;
+                this.afterFlush = undefined;
+                for (let index = 0; index < generation.length; index++) {
+                    const delivery = generation[index];
+                    generation[index] = undefined;
+                    try { delivery?.(); } catch (error: unknown) { reportBatchFailure(error); }
+                }
             }
         } finally {
             this.afterFlush = undefined;

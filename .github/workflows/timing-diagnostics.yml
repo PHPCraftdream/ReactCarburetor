@@ -9,6 +9,11 @@ on:
       - 'lib/src/Carburetor/Resource/Cache/ResourceCacheLifecycle.ts'
       - 'lib/src/Carburetor/Store/Diagnostics/Internal/ResourceSymbols.ts'
   workflow_dispatch:
+    inputs:
+      history_eviction_only:
+        description: Measure history at capacity instead of the attribution suite
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,7 +33,14 @@ jobs:
       - run: npm ci
       - run: npm run build
       - name: Nine-sample A/B and byte-identical A/A attribution (informational, only crashes fail)
+        if: ${{ !inputs.history_eviction_only }}
         run: node perf/ci/scenarios/diagnostics.mjs
+      - name: Compare history eviction with growth (informational timing)
+        if: ${{ inputs.history_eviction_only }}
+        shell: bash
+        run: |
+          mkdir -p worktrees/ci-results
+          node perf/ci/scenarios/history-eviction.mjs | tee worktrees/ci-results/history-eviction.txt
       - name: Save every sample and original comparison flag
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

@@ -174,20 +174,20 @@ export class CarburetorHistory<T extends object> {
         return this.future.length > 0;
     }
 
-    /** Steps one change back, or reports that there was nothing to step back to. */
+    /** Steps one change back; returns false if no entry is selected or a reentrant read changes it. */
     public undo(): boolean {
         // Commit already-collected newer writes before selecting the step to undo.
         if (this.pendingOpaque || this.pendingPatches.length > 0) {
             this.record();
         }
-        const entry = this.past.pop();
-
-        if (entry === undefined) {
-            return false;
-        }
+        const entry = this.past[this.past.length - 1];
+        if (entry === undefined) return false;
 
         const beforeVersion = this.carburetor.getVersion();
         const beforeState = this.carburetor.getData();
+        // A custom read may fail or reenter before replay owns the cursor.
+        if (this.past[this.past.length - 1] !== entry) return false;
+        this.past.pop();
         this.future.push(entry);
         const attempt: IReplayAttempt = {owner: {}, started: false, refused: false, reconcile: undefined};
         try {
@@ -209,20 +209,19 @@ export class CarburetorHistory<T extends object> {
         return true;
     }
 
-    /** Steps one undone change forward again. */
+    /** Steps one undone change forward; returns false if no entry is selected or a reentrant read changes it. */
     public redo(): boolean {
         // A queued new branch invalidates redo; an equal-content opaque read does not.
         if (this.pendingOpaque || this.pendingPatches.length > 0) {
             this.record();
         }
-        const entry = this.future.pop();
-
-        if (entry === undefined) {
-            return false;
-        }
+        const entry = this.future[this.future.length - 1];
+        if (entry === undefined) return false;
 
         const beforeVersion = this.carburetor.getVersion();
         const beforeState = this.carburetor.getData();
+        if (this.future[this.future.length - 1] !== entry) return false;
+        this.future.pop();
         this.past.push(entry);
         const attempt: IReplayAttempt = {owner: {}, started: false, refused: false, reconcile: undefined};
         try {
