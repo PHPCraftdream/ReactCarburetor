@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { execNpm } from '../runNpm.mjs';
 import { installedPlatforms } from './installedPlatforms.mjs';
 
-const USAGE = 'Usage: verifyPublished.mjs --version <x.y.z> --fixture <file> [--attempts 12]';
+const USAGE = 'Usage: verifyPublished.mjs --version <x.y.z> --fixture <file> [--attempts 40]';
 
 /** Resolves after a pause. */
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -18,7 +18,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
  */
 function parseArguments(args) {
   const keys = { '--version': 'version', '--fixture': 'fixture', '--attempts': 'attempts' };
-  const values = { attempts: '12' };
+  const values = { attempts: '40' };
   for (let index = 0; index < args.length; index += 2) {
     if (!keys[args[index]] || index + 1 >= args.length) throw new Error(USAGE);
     values[keys[args[index]]] = args[index + 1];
