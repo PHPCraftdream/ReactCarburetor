@@ -5,7 +5,7 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-07
 
 ### Added
 
@@ -58,6 +58,30 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `flush(scope)` recognises a scope by its `Symbol.for` visit protocol rather than `instanceof`, so a scope made by the
   ESM copy of the package is flushed by the CJS copy's `flush()` (and the other way round) instead of silently
   doing nothing.
+- `hydrate(state, tokens)` gives the same result whatever the order of `tokens`: the new payloads of all listed
+  tokens are in place before the first factory runs, so a token that a factory reaches early is created once from its
+  new payload, and an instance that already exists is restored before new ones are created. A payload that cannot be
+  read (a throwing getter) stops the call before any scope state changes, and an older lazy payload of a listed token
+  is dropped instead of being applied after the eager one.
+- `CarburetorScope.get()` keeps no slot when `isInspectable` throws, and an owner that is a function is closed once
+  and counts as released like any other owner.
+- `storeEffect` holds a change the effect itself makes to the store it follows until that run has returned, so the
+  order is run, cleanup, run, cleanup (the cleanup of an overlapping run was lost before). Runs chained this way are
+  capped at 1000 and the overflow is reported once. The selector runs once at connect instead of twice, a first run
+  that throws disposes the subscription and its cleanup before the error leaves, and a cleanup returned after the
+  effect was stopped runs at once.
+- `waitForUpdate()` settles whatever `unsubscribe` does: when it throws, the failure goes to the failure handler as a
+  teardown failure and the promise still resolves, rejects on timeout or on disposal, instead of staying pending. The
+  store lifecycle is shared by every copy of the package, so a store disposed by the CJS copy rejects a `waitForUpdate`
+  of the ESM copy as disposed rather than as a timeout; `persist` and the devtools bridge see such a disposal too.
+- `connectDevTools()` undoes the subscriptions it already made when connecting fails, and rethrows the original error;
+  a failure while undoing goes to the failure handler.
+- Event deliveries that keep queuing further events no longer run without end: after 1000 generated rounds the rest are
+  dropped and the overflow is reported, as an endless write cascade is. A thrown value that cannot be printed, or a
+  diagnostics report that throws, no longer interrupts the delivery of the rest of a transaction.
+- `CarburetorHistory.undo()` and `redo()` take the entry off the stack only after the store has been read: a custom
+  read that throws or changes the history while it runs no longer loses the step, and the call returns `false` when
+  the selected entry is no longer the same.
 
 ## [0.3.0] - 2026-11-17
 
