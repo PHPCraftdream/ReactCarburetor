@@ -8,7 +8,7 @@ The Rust standard library, also linked in, is available under MIT OR Apache-2.0.
 Generated from native/Cargo.lock by scripts/tools/release/attribution/thirdParty.mjs.
 Do not edit by hand: run `node scripts/tools/release/attribution/thirdParty.mjs --write`.
 
-Rust crates (84)
+Rust crates (83)
 ------------------------
 aho-corasick 1.1.5 - Unlicense OR MIT - https://github.com/BurntSushi/aho-corasick
 allocator-api2 0.2.21 - MIT OR Apache-2.0 - https://github.com/zakarumych/allocator-api2
@@ -67,12 +67,11 @@ regex 1.11.3 - MIT OR Apache-2.0 - https://github.com/rust-lang/regex
 regex-automata 0.4.18 - MIT OR Apache-2.0 - https://github.com/rust-lang/regex
 regex-syntax 0.8.11 - MIT OR Apache-2.0 - https://github.com/rust-lang/regex
 rustc-hash 2.1.3 - Apache-2.0 OR MIT - https://github.com/rust-lang/rustc-hash
-ryu 1.0.23 - Apache-2.0 OR BSL-1.0 - https://github.com/dtolnay/ryu
 same-file 1.0.6 - Unlicense/MIT - https://github.com/BurntSushi/same-file
 self_cell 1.3.0 - Apache-2.0 OR GPL-2.0-only - https://github.com/Voultapher/self_cell
 serde 1.0.228 - MIT OR Apache-2.0 - https://github.com/serde-rs/serde
 serde_core 1.0.228 - MIT OR Apache-2.0 - https://github.com/serde-rs/serde
-serde_json 1.0.145 - MIT OR Apache-2.0 - https://github.com/serde-rs/json
+serde_json 1.0.157 - MIT OR Apache-2.0 - https://github.com/serde-rs/json
 siphasher 1.0.3 - MIT/Apache-2.0 - https://github.com/jedisct1/rust-siphash
 smallvec 1.16.1 - MIT OR Apache-2.0 - https://github.com/servo/rust-smallvec
 smawk 0.3.3 - MIT - https://github.com/mgeisler/smawk
@@ -181,7 +180,7 @@ This project is dual-licensed under the Unlicense and MIT licenses.
 
 You may use this code under the terms of either license.
 
-[4] allocator-api2 0.2.21, itoa 1.0.18, rustc-hash 2.1.3, ryu 1.0.23, serde 1.0.228, serde_core 1.0.228, serde_json 1.0.145, unicode-id-start 1.5.0
+[4] allocator-api2 0.2.21, itoa 1.0.18, rustc-hash 2.1.3, serde 1.0.228, serde_core 1.0.228, serde_json 1.0.157, unicode-id-start 1.5.0
 
 Apache License
                         Version 2.0, January 2004
@@ -360,7 +359,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 
 END OF TERMS AND CONDITIONS
 
-[5] allocator-api2 0.2.21, itoa 1.0.18, oxc_index 5.0.0, rustc-hash 2.1.3, serde 1.0.228, serde_core 1.0.228, serde_json 1.0.145, unicode-id-start 1.5.0, zmij 1.0.23
+[5] allocator-api2 0.2.21, itoa 1.0.18, oxc_index 5.0.0, rustc-hash 2.1.3, serde 1.0.228, serde_core 1.0.228, serde_json 1.0.157, unicode-id-start 1.5.0, zmij 1.0.23
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -1205,7 +1204,7 @@ prospectively choose to deem waived or otherwise exclude such Section(s) of
 the License, but only in their entirety and only with respect to the Combined
 Software.
 
-[18] dragonbox_ecma 0.1.12, ryu 1.0.23
+[18] dragonbox_ecma 0.1.12
 
 Boost Software License - Version 1.0 - August 17th, 2003
 

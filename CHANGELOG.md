@@ -28,6 +28,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The native linter is built with `serde_json` 1.0.157, which fixes RUSTSEC-2026-0649 and RUSTSEC-2026-0650 (a
+  `RawValue` read from a map skipped JSON validation; parsing untrusted input could overflow the stack). The
+  dependency audit failed on the older pin, and the third-party notices follow the new lock file.
 - The scheduled CI no longer fails on the newest clippy: the CSS parser's colon scan iterates its span instead of
   indexing `bytes` in a range loop.
 - `UpdateThrottle`: an updater that throws `undefined` no longer takes the rest of its batch with it (it was taken for
