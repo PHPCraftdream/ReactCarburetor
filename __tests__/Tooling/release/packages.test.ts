@@ -16,21 +16,16 @@ interface ILeg {
     bin_ext?: string;
     expect: string;
     arch: string;
+    name: string;
+    image?: string;
 }
 
-/** The legs of the platform-package matrix, as the workflow declares them. */
-const legs = (): ILeg[] => read('.github/workflows/native-packages.yml')
-    .split(/^\s+- package: /m).slice(1)
-    .map(block => {
-        const fields: Record<string, string> = {package: block.split('\n')[0].trim()};
-        const leg = block.split(/^ {4}env:/m)[0];
+/** The legs of the platform-package matrix: the JSON list the plan job of the workflow writes. */
+const legs = (): ILeg[] => {
+    const body = read('.github/workflows/native-packages.yml').split("<<'JSON'\n")[1].split(/^\s+JSON$/m)[0];
 
-        for (const match of leg.matchAll(/^\s+(\w+): (\S+)\s*$/gm)) {
-            fields[match[1]] = match[2];
-        }
-
-        return fields as unknown as ILeg;
-    });
+    return JSON.parse(body) as ILeg[];
+};
 
 /** The architecture suffix of a manylinux image name. */
 const imageArch = (arch: string): string => (arch === 'x64' ? 'x86_64' : 'aarch64');
@@ -129,6 +124,42 @@ describe('the platform-package workflow', () => {
         expect(ci).not.toContain('package: lint-');
     });
 
+    test('leaves the macOS legs out unless asked, so their scarce runners are not requested', () => {
+        expect(workflow).toContain('leg.expect !== "macos"');
+        expect(workflow).toMatch(
+            /workflow_call:\n {4}inputs:\n {6}macos:\n {8}description: .+\n {8}type: boolean\n {8}default: false\n/
+        );
+        expect(workflow).toMatch(
+            /workflow_dispatch:\n {4}inputs:\n {6}macos:\n {8}description: .+\n {8}type: boolean\n {8}default: true\n/
+        );
+        // Both jobs run the planned legs, never a list of their own.
+        expect(workflow.match(/matrix: \$\{\{ fromJSON\(needs\.plan\.outputs\.matrix\) \}\}/g)).toHaveLength(2);
+        expect(workflow).not.toMatch(/^\s+runs-on: macos/m);
+    });
+
+    test('ci.yml asks for the macOS legs on a dispatch with `macos` and on the 1st and 15th, and nowhere else', () => {
+        const ci = read('.github/workflows/ci.yml');
+        const macosCron = '17 2 1,15 * *';
+
+        expect(ci).toMatch(
+            /workflow_dispatch:[\s\S]*?\n {6}macos:\n {8}description: .+\n {8}type: boolean\n {8}default: false\n/
+        );
+        expect(ci).toContain(`github.event.schedule == '${macosCron}'`);
+        expect(ci).toContain("github.event_name == 'workflow_dispatch' && inputs.macos == true");
+
+        // The nightly runs of the other days and the macOS night together cover each day of the month once:
+        // two runs on one night would cancel each other (one concurrency group per branch).
+        const days = (field: string): number[] => field.split(',').flatMap(part => {
+            const [from, to = from] = part.split('-').map(Number);
+
+            return Array.from({length: to - from + 1}, (_unused, index) => from + index);
+        });
+        const covered = [...ci.matchAll(/^\s+- cron: '([^']+)'/gm)].flatMap(match => days(match[1].split(' ')[2]));
+
+        expect(ci).toContain(`- cron: '${macosCron}'`);
+        expect([...covered].sort((a, b) => a - b)).toEqual(Array.from({length: 31}, (_unused, index) => index + 1));
+    });
+
     test('shell scripts keep LF endings on every checkout', () => {
         expect(read('.gitattributes')).toMatch(/^\*\.sh text eol=lf$/m);
         expect(read('scripts/tools/release/ci/installRust.sh')).not.toContain('\r');
@@ -166,6 +197,14 @@ describe('the release workflows', () => {
         expect(release).toContain('gh workflow run ci.yml --ref master');
         expect(release).toContain('headSha == \\"$GITHUB_SHA\\"');
         expect(release).toContain('gh run watch "$run" --exit-status');
+    });
+
+    test('the release accepts only a CI run that built the macOS packages, and asks for one that does', () => {
+        // CI builds the macOS legs only on request, and the release publishes what that run built.
+        expect(release).toContain('select(.expired | not) | .name');
+        expect(release).toContain('index("lint-darwin-arm64") != null');
+        expect(release).toContain('index("lint-darwin-x64") != null');
+        expect(release).toContain('gh workflow run ci.yml --ref master -f macos=true');
     });
 
     test('the release requires the attribution in every platform tarball and a changelog section', () => {
@@ -235,13 +274,16 @@ describe('installing only the binary of the machine', () => {
     test('the gating job offers every package to every supported machine and expects its own', () => {
         const workflow = read('.github/workflows/native-packages.yml');
         const section = workflow.slice(workflow.indexOf('\n  gating:'));
-        const expected = [...section.matchAll(/^\s+expect: '@react-carburetor\/(lint-\S+)'$/gm)].map(match => match[1]);
+        const expected = legs().map(leg => leg.package);
 
         expect(expected.length).toEqual(platformDirectories.length);
         expect([...expected].sort((a, b) => a.localeCompare(b)))
             .toEqual([...platformDirectories].sort((a, b) => a.localeCompare(b)));
-        expect(section).toContain('image: node:24-alpine');
-        expect(section).toContain('--expect ${{ matrix.expect }}');
+        // Alpine is where npm is shown to tell musl from glibc: exactly the two musl legs install there.
+        expect(legs().filter(leg => leg.image === 'node:24-alpine').map(leg => leg.expect)).toEqual(['musl', 'musl']);
+        expect(legs().filter(leg => leg.image === undefined)).toHaveLength(expected.length - 2);
+        expect(section).toContain('needs: [plan, package]');
+        expect(section).toContain('--expect @react-carburetor/${{ matrix.package }}');
     });
 });
 

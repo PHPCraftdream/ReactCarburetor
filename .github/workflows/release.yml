@@ -45,18 +45,28 @@ jobs:
       # ci.yml is the full tier (dispatch / nightly / tags / ci/** branches). A push to master only
       # runs the fast tier, so a commit that has no full run yet gets one here, started on this
       # very commit, and the release waits for it. A red run stops the release.
+      # The release publishes the platform packages that run built, the macOS ones included, and CI
+      # builds those only when asked (`macos`): a green run without them does not count.
       - name: Require a green full-tier CI run for this commit
         id: ci
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
-          run=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --status success \
-            --json databaseId --jq '.[0].databaseId')
+          run=""
+          for candidate in $(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --status success \
+            --json databaseId --jq '.[].databaseId'); do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$candidate/artifacts?per_page=100" --jq \
+              '[.artifacts[] | select(.expired | not) | .name] | (index("lint-darwin-arm64") != null) and (index("lint-darwin-x64") != null)' \
+              | grep -q '^true$'; then
+              run=$candidate
+              break
+            fi
+          done
           if [ -z "$run" ]; then
-            echo "no successful full-tier CI run for $GITHUB_SHA; starting one"
+            echo "no successful full-tier CI run with the macOS packages for $GITHUB_SHA; starting one"
             started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-            gh workflow run ci.yml --ref master
+            gh workflow run ci.yml --ref master -f macos=true
             for attempt in $(seq 1 30); do
               run=$(gh run list --workflow ci.yml --event workflow_dispatch --branch master --limit 20 \
                 --json databaseId,headSha,createdAt \

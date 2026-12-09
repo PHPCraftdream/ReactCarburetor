@@ -5,11 +5,18 @@ on:
     branches: ['ci/**']
     tags: ['sprint-*']
   schedule:
-    - cron: '17 2 * * *'   # full tier nightly; runs on the default branch only
+    # Full tier nightly, on the default branch only. The 1st and the 15th also build the macOS packages
+    # (see native-packages below), in place of that night's plain run.
+    - cron: '17 2 2-14,16-31 * *'
+    - cron: '17 2 1,15 * *'
   workflow_dispatch:
     inputs:
       force_native:
         description: Run native test + clippy even if this Rust code is already verified
+        type: boolean
+        default: false
+      macos:
+        description: Also build, check and install the macOS packages (the Release workflow asks for this)
         type: boolean
         default: false
 
@@ -481,6 +488,10 @@ jobs:
 
   # The published platform packages: every leg builds, checks, runs, packs and installs one
   # binary. A reusable workflow, so a platform leg can also be run alone while it is tuned.
+  # The macOS runners are scarce, so those legs run only when asked for: by a dispatch with `macos`
+  # (a release starts one), and on the nightly of the 1st and the 15th of each month.
   native-packages:
     name: Native packages
     uses: ./.github/workflows/native-packages.yml
+    with:
+      macos: ${{ (github.event_name == 'workflow_dispatch' && inputs.macos == true) || (github.event_name == 'schedule' && github.event.schedule == '17 2 1,15 * *') }}

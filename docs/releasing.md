@@ -91,8 +91,11 @@ registry after a release.
 
 `.github/workflows/release.yml` publishes all ten packages under one version. It runs only
 when started by hand (Actions → Release → Run workflow) and only from `master`. It needs a
-successful full-tier `.github/workflows/ci.yml` run on that exact SHA and starts one itself,
-waiting for it, when there is none; a `ci-fast.yml` success does not qualify. The platform
+successful full-tier `.github/workflows/ci.yml` run on that exact SHA that built the macOS
+packages, and starts one itself (`macos` on), waiting for it, when there is none; a `ci-fast.yml`
+success does not qualify. CI builds the macOS packages only on request (a dispatch with `macos`,
+and the nightly of the 1st and the 15th of each month), because the hosted macOS runners are
+often not acquired at all, which would fail every run. The platform
 packages are artifacts produced by that full CI run, so what is published is what was built and
 executed on its own targets. Both dry runs and real publishes reject mismatched package versions
 and a failing `.github/workflows/audit.yml` check of the shipped npm dependencies or the Rust
@@ -192,8 +195,9 @@ runs with `id-token: write`, which is what lets npm exchange the identity and si
    Do not change versions just to run a dry run. The workflow always rejects version mismatches;
    `[Unreleased]` is sufficient only while `dry_run` is on.
 2. Push to `master`. A full-tier run for that exact SHA is optional: the Release workflow starts
-   one when there is none (`gh workflow run ci.yml --ref master` does the same by hand). A
-   fast-tier `ci-fast.yml` run does not count.
+   one when there is none (`gh workflow run ci.yml --ref master -f macos=true` does the same by
+   hand). A full run without the macOS packages (a `ci/**` push, an ordinary nightly) and a
+   fast-tier `ci-fast.yml` run do not count.
 3. Actions → Release → Run workflow, branch `master`, with `dry_run` left on (the default). It
    downloads platform artifacts from the qualifying run, packs and verifies all packages, and runs
    `npm publish --dry-run` without publishing.

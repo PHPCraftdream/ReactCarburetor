@@ -199,7 +199,7 @@ npx carburetor-lint --fix src
 
 The packages live in `../npm/`, one directory each, versioned in lockstep with this crate. The
 `native-packages.yml` workflow (called by CI, and runnable alone) builds all eight cargo targets
-on their own operating systems. Each leg checks the binary's portability (glibc symbols within the
+on their own operating systems (the two macOS ones only when asked for, see `docs/releasing.md`). Each leg checks the binary's portability (glibc symbols within the
 2.28 floor, no shared libraries for musl, no Visual C++ runtime on Windows, system dylibs and a
 macOS 11 target on macOS), runs it against a fixture — compiling for a target proves nothing about
 the result — packs it with `THIRD-PARTY-LICENSES.txt`, installs the packed tarball next to the
