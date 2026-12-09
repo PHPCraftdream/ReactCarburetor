@@ -173,7 +173,9 @@ describe('the committed attribution file', () => {
 describe('the attribution targets', () => {
     test('are the cargo targets of the platform-package matrix', () => {
         const workflow = readFileSync(path.join(ROOT, '.github/workflows/native-packages.yml'), 'utf8');
-        const matrix = [...workflow.matchAll(/^\s+target: (\S+)$/gm)].map(match => match[1]);
+        const matrix = [...workflow.matchAll(/"target": "([^"]+)"/g)].map(match => match[1]);
+
+        expect(matrix).toHaveLength(8);
 
         const byName = (a: string, b: string): number => a.localeCompare(b);
 
