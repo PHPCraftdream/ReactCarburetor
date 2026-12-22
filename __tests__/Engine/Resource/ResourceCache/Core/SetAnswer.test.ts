@@ -21,6 +21,19 @@ const makeCache = (options: {ttl?: number; maxEntries?: number} = {}) => {
     return {cache, pending};
 };
 
+/** A cache whose next install of a state fails after the state is in place. */
+class RefusingCache extends ResourceCache<IUser, [string]> {
+    public refuses: boolean = false;
+
+    protected didSetData(): void {
+        super.didSetData();
+
+        if (!this.refuses) return;
+        this.refuses = false;
+        throw new Error('publication refused');
+    }
+}
+
 const ann: IUser = {id: 'a', name: 'Ann'};
 const bob: IUser = {id: 'a', name: 'Bob'};
 
@@ -161,6 +174,20 @@ describe('ResourceCache.setAnswer', () => {
         expect(cache.getEntry('b').data).toEqual(bob);
         expect(cache.getEntry('a').data).toEqual(ann);
         expect(cache[R.eviction].count).toBe(2);
+    });
+
+    test('a refused publication of a new key in a frozen dictionary leaves nothing behind', () => {
+        const cache = new RefusingCache(() => new Promise<IUser>(() => undefined), {maxEntries: 2});
+
+        cache.setAnswer(['a'], ann);
+        const {entries} = cache.snapshot();
+        cache.setData({entries: Object.freeze(entries) as typeof entries});
+        cache.refuses = true;
+
+        expect(() => cache.load('b')).toThrow('publication refused');
+        expect(Object.keys(cache.getData().entries)).toEqual(['"a"']);
+        expect(cache[R.eviction].count).toBe(1);
+        expect(cache[R.eviction].lastUsed.has('"b"')).toBe(false);
     });
 
     test('a function builds the answer from the current one', () => {
