@@ -1356,7 +1356,9 @@ report them.
 - **Reads in a loop.** Same reason.
 - **An early `return` in render before a read.** Same reason.
 - **Reading the same store twice in one render.** The reads merge into one subscription.
-- **`useEffect` behind a condition.** Effects are keyed by name, not by call order.
+- **`useEffect` behind a condition.** Effects are keyed by name, not by call order. One that a
+  `useEffects` pass stops declaring is cleaned up when the pass returns, and runs again, even with
+  the same deps, when it is declared again. `useStoreEffect` and `useEvent` work the same way.
 - **`getData()` in an event handler, an effect, or outside a component.** That is what it is
   for; only render is the wrong place (H1).
 - **A carburetor method that writes without `draft`** when it calls `setData(...)`: replacement diffing records changed leaves/keys when it can, and may record a replacement path for incompatible or large changes; it is not unconditionally a wildcard invalidation.

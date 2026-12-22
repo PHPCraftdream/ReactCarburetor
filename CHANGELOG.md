@@ -5,6 +5,16 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- An effect declared in `useEffects` (`useEffect`, `useStoreEffect`, `useEvent`) is cleaned up once a pass stops
+  declaring it, and runs again when it is declared again. Before, `if (this.props.open) this.useEffect('socket', ...)`
+  kept the socket until unmount after `open` turned false, and did not reopen it afterwards. A `useEffects` that
+  returns early now ends the effects below the `return`. An effect declared outside `useEffects` still lives until
+  unmount, and a pass that throws ends nothing.
+
 ## [0.4.0] - 2026-12-07
 
 ### Added

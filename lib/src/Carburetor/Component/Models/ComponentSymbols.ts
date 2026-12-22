@@ -18,6 +18,8 @@ export class C {
     public static readonly connections = Symbol("component.connections");
     /** Internal declareConnection slot. */
     public static readonly declareConnection = Symbol("component.declareConnection");
+    /** Internal effectPass slot. */
+    public static readonly effectPass = Symbol("component.effectPass");
     /** Internal effects slot. */
     public static readonly effects = Symbol("component.effects");
     /** Internal eventSubscriptions slot. */
@@ -50,8 +52,12 @@ export class C {
     public static readonly releaseSlot = Symbol("component.releaseSlot");
     /** Internal releaseSubscriptions slot. */
     public static readonly releaseSubscriptions = Symbol("component.releaseSubscriptions");
+    /** Internal releaseUndeclaredEffects slot. */
+    public static readonly releaseUndeclaredEffects = Symbol("component.releaseUndeclaredEffects");
     /** Internal runEffect slot. */
     public static readonly runEffect = Symbol("component.runEffect");
+    /** Internal runEffectPass slot. */
+    public static readonly runEffectPass = Symbol("component.runEffectPass");
     /** Internal renderAttempt slot. */
     public static readonly renderAttempt = Symbol("component.renderAttempt");
     /** Internal reportTeardownFailure slot. */

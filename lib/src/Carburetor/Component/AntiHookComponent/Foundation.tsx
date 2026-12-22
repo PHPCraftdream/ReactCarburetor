@@ -38,12 +38,12 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
     public [C.uid]: string = getUid();
 
     /**
-     * Per-effect state: the deps it last ran with, and the cleanup it returned.
+     * Per-effect state: the deps it last ran with, the cleanup it returned, and the pass that declared it.
      *
      * Absent until the first `useEffect` call: a component that declares no effects never
      * allocates this dictionary.
      */
-    public [C.effects]: IDict<{deps: TEffectDeps; cleanup: TEffectCleanup | undefined}> | undefined = undefined;
+    public [C.effects]: IDict<{deps: TEffectDeps; cleanup: TEffectCleanup | undefined; pass: number}> | undefined = undefined;
 
     /**
      * Carburetors read through `useCarburetor`/`useComputed`/`useResource`: one dependency slot
@@ -255,7 +255,7 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
     public componentDidMount(): void {
         this[C.commitSubscriptions]();
         this[C.loadStaleResources]();
-        this.useEffects();
+        this[C.runEffectPass]();
     }
 
     /** The same commit work as on mount, with the previous props' effects torn down first. */
@@ -267,7 +267,7 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
         this[C.commitSubscriptions]();
         this[C.loadStaleResources]();
         this.unUseEffects(prevProps);
-        this.useEffects();
+        this[C.runEffectPass]();
     }
 
     /**
@@ -412,6 +412,7 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
 
     public abstract [C.loadStaleResources](): void;
     protected abstract useEffects(): void;
+    public abstract [C.runEffectPass](): void;
     protected abstract unUseEffects(prevProps: P): void;
     public abstract [C.releaseEffects](): void;
     public abstract [C.onCarburetorUpdate](): void;

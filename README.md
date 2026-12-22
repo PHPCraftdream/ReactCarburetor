@@ -864,6 +864,11 @@ compared element by element with `Object.is`. Whatever the callback returns is i
 runs before that same effect runs again, and on unmount. Setup and teardown therefore stay
 paired per effect — a changed dependency of one effect does not tear down the others.
 
+Effects are keyed by name, not by call order, so a declaration may stand behind a condition:
+`if (this.props.open) this.useEffect('socket', …)`. An effect that a `useEffects` pass no longer
+declares is cleaned up when that pass returns, and runs again when it is declared again. The same
+holds for `useStoreEffect` and `useEvent`.
+
 An empty `deps` array means "once, on mount". `unUseEffects(prevProps)` is still available as a
 component-wide hook that runs before every `useEffects` pass and on unmount, for teardown that
 is not tied to one effect.

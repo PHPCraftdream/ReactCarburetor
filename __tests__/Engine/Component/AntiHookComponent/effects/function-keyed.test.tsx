@@ -1,6 +1,6 @@
 import * as React from 'react';
 import {render} from '@testing-library/react';
-import {AntiHookComponent} from "@/Carburetor";
+import {AntiHookComponent, bind, Carburetor, diagnostics} from "@/Carburetor";
 import {act} from '../support';
 
 interface IProps {
@@ -92,5 +92,170 @@ describe('<AntiHookComponent /> function-keyed effects', () => {
 
         expect(log).toEqual(['setup', 'cleanup']);
         expect(pulseCleanups).toEqual(1);
+    });
+});
+
+describe('<AntiHookComponent /> effects behind a condition', () => {
+    interface IOpenProps {
+        open: boolean;
+        label?: string;
+    }
+
+    interface IChannelData {
+        value: number;
+    }
+
+    class Channel extends Carburetor<IChannelData, {ping: number}> {
+        public set(value: number): void { this.setData({value}); }
+        public ping(value: number): void { this.emit('ping', value); }
+    }
+
+    const selectValue = (data: {readonly value: number}): number => data.value;
+
+    test('a named effect is cleaned up when it stops being declared, and runs again when it returns', () => {
+        const calls: string[] = [];
+
+        class Socket extends AntiHookComponent<IOpenProps> {
+            protected useEffects(): void {
+                if (!this.props.open) return;
+
+                this.useEffect('socket', () => {
+                    calls.push('open');
+
+                    return () => { calls.push('close'); };
+                }, []);
+            }
+
+            render() {
+                return <div/>;
+            }
+        }
+
+        const {rerender, unmount} = render(<Socket open/>);
+
+        rerender(<Socket open label="kept"/>);
+        expect(calls).toEqual(['open']);
+
+        rerender(<Socket open={false}/>);
+        expect(calls).toEqual(['open', 'close']);
+
+        rerender(<Socket open/>);
+        expect(calls).toEqual(['open', 'close', 'open']);
+
+        unmount();
+        expect(calls).toEqual(['open', 'close', 'open', 'close']);
+    });
+
+    test('a function-keyed effect follows the condition too', () => {
+        class Ticker extends AntiHookComponent<IOpenProps> {
+            protected useEffects(): void {
+                if (this.props.open) this.useEffect(tick, []);
+            }
+
+            render() {
+                return <div/>;
+            }
+        }
+
+        const {rerender, unmount} = render(<Ticker open/>);
+
+        rerender(<Ticker open={false}/>);
+        expect(log).toEqual(['setup', 'cleanup']);
+
+        unmount();
+        expect(log).toEqual(['setup', 'cleanup']);
+    });
+
+    test('a store effect and an event stop listening, and an unchanged one keeps its registration', () => {
+        const channel = new Channel({value: 0});
+        const seen: string[] = [];
+
+        class Listener extends AntiHookComponent<IOpenProps> {
+            @bind protected onValue(value: number): void { seen.push('value:' + value); }
+            @bind protected onPing(value: number): void { seen.push('ping:' + value); }
+
+            protected useEffects(): void {
+                if (!this.props.open) return;
+
+                this.useStoreEffect('value', channel, selectValue, this.onValue);
+                this.useEvent(channel, 'ping', this.onPing);
+            }
+
+            render() {
+                return <div/>;
+            }
+        }
+
+        const {rerender, unmount} = render(<Listener open/>);
+
+        rerender(<Listener open label="kept"/>);
+        act(() => { channel.set(1); channel.ping(1); });
+        expect(seen).toEqual(['value:0', 'value:1', 'ping:1']);
+
+        rerender(<Listener open={false}/>);
+        act(() => { channel.set(2); channel.ping(2); });
+        expect(seen).toEqual(['value:0', 'value:1', 'ping:1']);
+
+        unmount();
+    });
+
+    test('a throwing cleanup is reported and does not stop the ones after it', () => {
+        const boom = new Error('cleanup failed');
+        const failures: unknown[] = [];
+        let closed = 0;
+
+        class Pair extends AntiHookComponent<IOpenProps> {
+            protected useEffects(): void {
+                if (!this.props.open) return;
+
+                this.useEffect('a', () => () => { throw boom; }, []);
+                this.useEffect('b', () => () => { closed++; }, []);
+            }
+
+            render() {
+                return <div/>;
+            }
+        }
+
+        const original = console.error;
+        console.error = () => undefined;
+        diagnostics.setFailureHandler(error => { failures.push(error); });
+
+        try {
+            const {rerender, unmount} = render(<Pair open/>);
+
+            rerender(<Pair open={false}/>);
+            expect(closed).toEqual(1);
+            expect(failures).toEqual([boom]);
+
+            unmount();
+            expect(closed).toEqual(1);
+        } finally {
+            diagnostics.setFailureHandler(undefined);
+            console.error = original;
+        }
+    });
+
+    test('an effect declared outside useEffects lives until unmount', () => {
+        const calls: string[] = [];
+
+        class Manual extends AntiHookComponent<IOpenProps> {
+            public componentDidMount(): void {
+                super.componentDidMount();
+                this.useEffect('manual', () => () => { calls.push('close'); }, []);
+            }
+
+            render() {
+                return <div/>;
+            }
+        }
+
+        const {rerender, unmount} = render(<Manual open/>);
+
+        rerender(<Manual open={false}/>);
+        expect(calls).toEqual([]);
+
+        unmount();
+        expect(calls).toEqual(['close']);
     });
 });

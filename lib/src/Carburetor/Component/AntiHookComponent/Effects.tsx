@@ -15,7 +15,12 @@ declare const process: {env: {NODE_ENV?: string}};
 interface IEffectRecord {
     deps: TEffectDeps;
     cleanup: (() => void) | undefined;
+    /** The pass that last declared the effect, or `OUTSIDE_PASS`. */
+    pass: number;
 }
+
+/** Marks what was declared outside `useEffects`: no pass can tell it was dropped, so unmount releases it. */
+const OUTSIDE_PASS = 0;
 
 const describeFailure = (error: unknown): string =>
     (error instanceof Error ? error.message : String(error));
@@ -34,10 +39,35 @@ const sameStoreEffect = (deps: TEffectDeps, source: unknown, second: unknown, th
         ? deps.length === 2 && deps[0] === source && deps[1] === second
         : deps.length === 3 && deps[0] === source && deps[1] === second && deps[2] === third;
 export abstract class AntiHookComponentEffects<P = {}, S = {}> extends AntiHookComponentReads<P, S> {
+    /** Number of the last `useEffects` pass, from 1; negative while no pass is running. */
+    private [C.effectPass]: number = OUTSIDE_PASS;
+
     /**
      * Where a subclass declares its effects; called after every commit.
+     *
+     * An effect or event this pass does not declare any more is cleaned up once the pass returns,
+     * so a declaration may stand behind a condition.
      */
     protected useEffects(): void {
+    }
+
+    /**
+     * Runs one `useEffects` pass, then releases what earlier passes declared and this one did not.
+     *
+     * A pass that throws releases nothing: it did not get to say which effects it still wants.
+     */
+    public [C.runEffectPass](): void {
+        const pass = Math.abs(this[C.effectPass]) + 1;
+
+        this[C.effectPass] = pass;
+
+        try {
+            this.useEffects();
+        } finally {
+            this[C.effectPass] = -pass;
+        }
+
+        this[C.releaseUndeclaredEffects](pass);
     }
 
     // noinspection JSUnusedLocalSymbols
@@ -75,10 +105,11 @@ export abstract class AntiHookComponentEffects<P = {}, S = {}> extends AntiHookC
         name: PropertyKey;
         handler: (payload: never) => void;
         dispose: TDisposer;
+        pass: number;
     }>;
 
     /**
-     * Subscribes a stable handler to a typed store event for this component's lifetime.
+     * Subscribes a stable handler to a typed store event while `useEffects` keeps declaring it.
      * One registration is kept per handler; changing its store or event replaces that registration.
      *
      * @param store - the event-capable carburetor
@@ -97,9 +128,14 @@ export abstract class AntiHookComponentEffects<P = {}, S = {}> extends AntiHookC
             this[C.eventSubscriptions] = registrations;
         }
 
+        const pass = Math.max(this[C.effectPass], OUTSIDE_PASS);
         const current = registrations.find(record => record.handler === handler);
 
-        if (current && current.store === store && current.name === name) return;
+        if (current && current.store === store && current.name === name) {
+            current.pass = pass;
+
+            return;
+        }
         if (current) {
             current.dispose();
             registrations.splice(registrations.indexOf(current), 1);
@@ -110,6 +146,7 @@ export abstract class AntiHookComponentEffects<P = {}, S = {}> extends AntiHookC
             name: name as PropertyKey,
             handler: handler as (payload: never) => void,
             dispose,
+            pass,
         });
     }
 
@@ -162,6 +199,8 @@ export abstract class AntiHookComponentEffects<P = {}, S = {}> extends AntiHookC
         const known = records === undefined ? undefined : records[name];
 
         if (known !== undefined && sameStoreEffect(known.deps, source, selectOrEffect, effect)) {
+            known.pass = Math.max(this[C.effectPass], OUTSIDE_PASS);
+
             return;
         }
 
@@ -222,6 +261,8 @@ export abstract class AntiHookComponentEffects<P = {}, S = {}> extends AntiHookC
         callBackOrDeps?: TEffect | TEffectDeps,
         deps?: TEffectDeps
     ): void {
+        const pass = Math.max(this[C.effectPass], OUTSIDE_PASS);
+
         if (typeof nameOrEffect === 'string') {
             const callBack = callBackOrDeps as TEffect;
 
@@ -230,10 +271,12 @@ export abstract class AntiHookComponentEffects<P = {}, S = {}> extends AntiHookC
                 ? records[nameOrEffect] : undefined;
 
             if (known && shallowEqual(known.deps, deps!)) {
+                known.pass = pass;
+
                 return;
             }
 
-            const record: IEffectRecord = {deps: deps!, cleanup: undefined};
+            const record: IEffectRecord = {deps: deps!, cleanup: undefined, pass};
 
             this[C.ensureEffects]()[nameOrEffect] = record;
             this[C.runEffect](known, record, callBack!);
@@ -246,6 +289,8 @@ export abstract class AntiHookComponentEffects<P = {}, S = {}> extends AntiHookC
         const known = records && records.get(nameOrEffect);
 
         if (known && shallowEqual(known.deps, depsOrNone)) {
+            known.pass = pass;
+
             return;
         }
 
@@ -256,7 +301,7 @@ export abstract class AntiHookComponentEffects<P = {}, S = {}> extends AntiHookC
             this[C.functionEffects] = functionRecords;
         }
 
-        const record: IEffectRecord = {deps: depsOrNone, cleanup: undefined};
+        const record: IEffectRecord = {deps: depsOrNone, cleanup: undefined, pass};
 
         functionRecords.set(nameOrEffect, record);
         this[C.runEffect](known, record, nameOrEffect);
@@ -318,6 +363,61 @@ export abstract class AntiHookComponentEffects<P = {}, S = {}> extends AntiHookC
         this[C.effects] = records;
 
         return records;
+    }
+
+    /**
+     * Cleans up and forgets every effect and event the pass that just returned did not declare.
+     *
+     * The record goes before its cleanup runs, so declaring the effect again later runs it anew
+     * even with the deps it had. Each cleanup is isolated the way unmount isolates them.
+     *
+     * @param pass - the number of the pass that returned
+     */
+    private [C.releaseUndeclaredEffects](pass: number): void {
+        const records = this[C.effects];
+        const functionRecords = this[C.functionEffects];
+        const registrations = this[C.eventSubscriptions];
+
+        // Most components declare no effects; this runs after every commit, so they pay nothing.
+        if (records === undefined && functionRecords === undefined && registrations === undefined) return;
+
+        const isDropped = (declared: number): boolean => declared !== pass && declared !== OUTSIDE_PASS;
+        let dropped: Array<() => void> | undefined;
+
+        if (records !== undefined) {
+            for (const name of Object.keys(records)) {
+                const record = records[name];
+                if (!isDropped(record.pass)) continue;
+                delete records[name];
+                if (record.cleanup) (dropped ??= []).push(record.cleanup);
+            }
+        }
+
+        if (functionRecords !== undefined) {
+            for (const [effect, record] of functionRecords) {
+                if (!isDropped(record.pass)) continue;
+                functionRecords.delete(effect);
+                if (record.cleanup) (dropped ??= []).push(record.cleanup);
+            }
+        }
+
+        if (registrations?.some(registration => isDropped(registration.pass))) {
+            this[C.eventSubscriptions] = registrations.filter(registration => !isDropped(registration.pass));
+            for (const registration of registrations) {
+                if (isDropped(registration.pass)) (dropped ??= []).push(registration.dispose);
+            }
+        }
+
+        dropped?.forEach(cleanup => {
+            try {
+                cleanup();
+            } catch (error: unknown) {
+                this[C.reportTeardownFailure](
+                    'the cleanup of an effect that useEffects no longer declares threw: ' +
+                    describeFailure(error) + '. The other cleanups ran anyway.', error
+                );
+            }
+        });
     }
 
     /**
