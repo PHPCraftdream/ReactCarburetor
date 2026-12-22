@@ -1,0 +1,25 @@
+{
+    "store": {
+        "imports": {"@react-carburetor/core/engine": ["Carburetor"]},
+        "maxGzip": 35000
+    },
+    "counter": {
+        "imports": {"@react-carburetor/core": ["Carburetor", "AntiHookComponent", "bind"]},
+        "maxGzip": 45000
+    },
+    "app": {
+        "imports": {"@react-carburetor/core": ["Carburetor", "AntiHookComponent", "bind", "computed", "ResourceCache"]},
+        "maxGzip": 60000
+    },
+    "hooks": {
+        "imports": {
+            "@react-carburetor/core": ["Carburetor"],
+            "@react-carburetor/core/interop": ["useCarburetorValue"]
+        },
+        "maxGzip": 37000
+    },
+    "everything": {
+        "imports": {"@react-carburetor/core": ["*"]},
+        "maxGzip": 76000
+    }
+}

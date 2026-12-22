@@ -128,6 +128,10 @@ jobs:
           path: worktrees/ci-results/**/browser*
           if-no-files-found: warn
 
+      # Last, so a budget to raise or lower hides none of the results above.
+      - name: Bundle size
+        run: npm run check:size
+
   # The full suite, in three shards beside Library. rstest sorts every test file by path and hands each
   # shard one contiguous slice of the same size, so the shards together run each file exactly once.
   # Every shard needs what the suite runs against: the built dist and the native linter binary.

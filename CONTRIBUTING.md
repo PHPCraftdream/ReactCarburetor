@@ -238,6 +238,7 @@ npm run build        # Rslib: bundleless library, bundled lint plugin, declarati
 npm run typecheck    # TypeScript 7, library and plugin
 npm run lint         # oxlint: native rules, type-aware rules, and this project's own 26 (one opt-in)
 npm run check:layout # the three structural rules above
+npm run check:size   # gzip size of typical imports against scripts/checks/bundleSize/budgets.json (after a build)
 npm run check:architecture # who may depend on whom in lib/src
 npm test             # Rstest + @testing-library/react
 npm run test:rules   # just the lint rules, when that is what you changed
