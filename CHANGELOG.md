@@ -95,6 +95,16 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A frozen state installed with `ResourceCache.setData` while a request runs takes its answer, failure or
   abort. Before, the write threw a `TypeError` and the entry kept reading as loading. A deeply frozen state also
   takes later loads, invalidations and removals.
+- `ResourceCache.clear()` lets go of a request that its own removal of an earlier key started: with a loader that
+  ignores the abort signal, that handle never settled.
+- A resource entry read back from JSON and made non-extensible or sealed takes its answer and failure, in
+  `ResourceCache` and `ResourceCarburetor`. Before, a field JSON had dropped could not be added back.
+- A cache disposed by the caller's own code in the middle of an operation is no longer written: by an
+  `invalidateWhere` condition, an error's `toString` or a clock. `forget` and `clear` do nothing on a disposed
+  cache.
+- `useResourceValue` asks nothing more of a source that released or moved the reader from inside `resolve`, lets go
+  of everything when `unsubscribe` throws, and keeps the error of a refused subscription when the rollback fails.
+- `no-props-in-computed` no longer takes a local or imported `Array` or `Reflect` for the global one.
 
 ## [0.4.0] - 2026-12-07
 

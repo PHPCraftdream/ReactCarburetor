@@ -41,7 +41,7 @@ export const POLICY = {
             kinds: ['value', 'dynamic'],
         },
         {
-            id: 'one-module-cancels-cache-requests',
+            id: 'cache-supersession-error-owned-by-settlement',
             why: 'a cancellation names the promise it cancels; only the settlement module may make one',
             from: /^lib\/src\/(?!Carburetor\/Resource\/Cache\/State\/Runtime\/requestSettlement\.ts$)/,
             to: /\/createCacheSupersededError\.ts$/,

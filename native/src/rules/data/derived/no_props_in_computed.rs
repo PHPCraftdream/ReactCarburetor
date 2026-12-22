@@ -63,9 +63,14 @@ const THIS_ARG_METHODS: [&str; 10] = [
 
 /// Whether the function at `span` is handed the `this` around it: `fn.bind(this)`, `fn.call(this)`,
 /// `fn.apply(this)`, `Reflect.apply(fn, this, args)`, `rows.map(fn, this)` and
-/// `Array.from(rows, fn, this)`. `this` anywhere else is an ordinary argument. Methods are recognised by
-/// name, without knowing what they are called on. `ancestors` start at the function's parent.
-fn handed_outer_this<'a>(ancestors: impl Iterator<Item = AstKind<'a>>, span: Span) -> bool {
+/// `Array.from(rows, fn, this)`. `this` anywhere else is an ordinary argument. `Array` and `Reflect` mean
+/// the globals; an array method is recognised by name, without knowing what it is called on. `ancestors`
+/// start at the function's parent.
+fn handed_outer_this<'a>(
+    semantic: &Semantic<'a>,
+    ancestors: impl Iterator<Item = AstKind<'a>>,
+    span: Span,
+) -> bool {
     let is_this = |argument: Option<&Argument<'_>>| {
         argument
             .and_then(Argument::as_expression)
@@ -108,11 +113,19 @@ fn handed_outer_this<'a>(ancestors: impl Iterator<Item = AstKind<'a>>, span: Spa
             let Some(method) = call.callee.get_inner_expression().as_member_expression() else {
                 return false;
             };
-            let on = |global: &str| {
-                matches!(
-                    method.object().get_inner_expression(),
-                    Expression::Identifier(object) if object.name == global
-                )
+            // A local or imported `Array` or `Reflect` is somebody else's.
+            let on = |global: &str| match method.object().get_inner_expression() {
+                Expression::Identifier(object) => {
+                    object.name == global
+                        && object.reference_id.get().is_some_and(|reference| {
+                            semantic
+                                .scoping()
+                                .get_reference(reference)
+                                .symbol_id()
+                                .is_none()
+                        })
+                }
+                _ => false,
             };
             let position = match method.static_property_name() {
                 Some("from") if on("Array") => 1,
@@ -145,7 +158,7 @@ impl Check<'_, '_> {
                 return false;
             }
 
-            if !handed_outer_this(ancestors.clone(), function.span) {
+            if !handed_outer_this(self.semantic, ancestors.clone(), function.span) {
                 return true;
             }
         }
@@ -385,6 +398,23 @@ class Row extends AntiHookComponent {
             let source = field(&format!("    a = computed((read) => {body});"));
 
             assert_eq!(lines(&diagnose(&source, check)), [2], "{body}");
+        }
+    }
+
+    #[test]
+    fn a_local_array_or_reflect_hands_nothing_over() {
+        for (binding, call) in [
+            ("const Reflect = other;", "Reflect.apply(fn, this, [])"),
+            (
+                "import {Array} from './array';",
+                "Array.from(rows, fn, this)",
+            ),
+        ] {
+            let call = call.replace("fn", "function () { return this.props.factor; }");
+            let body = field(&format!("    a = computed((read) => {call});"));
+            let source = format!("{binding}\n{body}");
+
+            assert_eq!(lines(&diagnose(&source, check)), CLEAN, "{binding}");
         }
     }
 

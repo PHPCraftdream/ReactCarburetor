@@ -89,7 +89,7 @@ describe('forbidden imports', () => {
         };
         const violations = check(files);
 
-        expect(rulesOf(violations)).toEqual(['one-module-cancels-cache-requests']);
+        expect(rulesOf(violations)).toEqual(['cache-supersession-error-owned-by-settlement']);
         expect(violations[0].chain).toEqual([`${runtime}/other.ts`, slot]);
     });
 
