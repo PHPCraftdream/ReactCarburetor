@@ -4,7 +4,8 @@
  * `error` is for a hazard that silently loses an update, a subscription or a re-render: code that
  * looks right and behaves wrong. `warn` is for the rules that rely on a heuristic — a method name,
  * a dependency array, a decision about what "escapes" — where a false positive is possible and the
- * author has to judge the report. `off` is for `no-module-level-store`, which forbids the correct
+ * author has to judge the report. `no-react-hooks-in-components` is `error` as policy: a component that
+ * needs a hook is an `AntiHookComponent`. `off` is for `no-module-level-store`, which forbids the correct
  * and recommended pattern in a client-only application and only makes sense once a project renders
  * on a server, and for `one-export-per-file`, an opt-in house style.
  *
@@ -48,7 +49,7 @@ export const RECOMMENDED: Readonly<Record<string, 'error' | 'warn' | 'off'>> = {
     'carburetor/no-inline-store-effect': 'error',
     'carburetor/prefer-store-effect': 'warn',
     'carburetor/no-memo-over-store-read': 'warn',
-    'carburetor/no-react-hooks-in-components': 'off',
+    'carburetor/no-react-hooks-in-components': 'error',
     'carburetor/no-store-write-in-render': 'error',
     'carburetor/no-tracked-data-mutation': 'error',
     'carburetor/no-untrackable-draft-mutation': 'warn',

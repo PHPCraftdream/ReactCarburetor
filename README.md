@@ -344,7 +344,7 @@ The `lib/` folder contains a Todo app built on the library (React 19, Rsbuild, T
 Each row shows its own render counter, so you can watch precise invalidation at work: edit
 one todo and only that row's counter moves. It uses the library's features where an app would
 need them — scoped stores, async resources and a cache, computeds, selections, transactions,
-undo/redo, persistence, throttling and the hooks interop; [lib/README.md](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/lib/README.md) maps
+undo/redo, persistence and throttling; [lib/README.md](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/lib/README.md) maps
 each feature to the file that uses it.
 
 ```bash

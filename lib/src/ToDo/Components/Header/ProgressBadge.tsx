@@ -1,29 +1,19 @@
 import * as React from "react";
-import {CarburetorContext, CarburetorScope, TReadonly} from "../../../Carburetor/index";
-import {useCarburetorValue, useComputedValue} from "../../../Interop/index";
-import {ITodoList} from "../../API/Models";
+import {ScopedAntiHookComponent} from "../../../Carburetor/index";
 import {todoToken} from "../../Scope/Tokens/todoToken";
 import {viewsToken} from "../../Scope/Tokens/viewsToken";
 
-/**
- * How many todos exist.
- *
- * @param data - the tracked list; only `orderIds.length` is read
- */
-const selectTotal = (data: TReadonly<ITodoList>): number => data.orderIds.length;
+/** The share of finished todos: a computed several components read, next to one field of the list. */
+export class ProgressBadge extends ScopedAntiHookComponent {
+    /** Reads the summary and `orderIds.length` alone, so editing a title does not re-render the badge. */
+    public render() {
+        const summary = this.useComputed(this.resolve(viewsToken).summary);
+        const {orderIds} = this.useCarburetor(this.resolve(todoToken));
 
-/**
- * A function component, for the boundary with hooks-based code: the interop hooks give it the
- * same path precision as the class API, through useSyncExternalStore.
- */
-export const ProgressBadge = (): React.ReactElement => {
-    const scope = React.useContext(CarburetorContext) as CarburetorScope;
-    const summary = useComputedValue(scope.get(viewsToken).summary);
-    const total = useCarburetorValue(scope.get(todoToken), selectTotal);
-
-    return (
-        <span className="ml-auto text-xs text-slate-500 dark:text-slate-400" data-testid="progress-badge">
-            {summary} of {total}
-        </span>
-    );
-};
+        return (
+            <span className="ml-auto text-xs text-slate-500 dark:text-slate-400" data-testid="progress-badge">
+                {summary} of {orderIds.length}
+            </span>
+        );
+    }
+}

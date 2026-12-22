@@ -1,7 +1,7 @@
 # React Carburetor demo
 
-A Todo app built on the library from this repository: class components only (plus one function
-component at the hooks boundary), React 19 + Rsbuild + Tailwind CSS. It exercises the library's
+A Todo app built on the library from this repository: class components, no hooks,
+React 19 + Rsbuild + Tailwind CSS. It exercises the library's
 features in the places a real app would need them.
 
 ```bash
@@ -44,12 +44,11 @@ Things worth looking at while clicking around:
 | `persist` | `ToDo/Scope/createTodoScope.ts` (the filter, in `localStorage`) |
 | `ComponentUpdateThrottle` | `ToDo/Scope/Tokens/statusToken.ts` |
 | `connectDevTools`, `diagnostics` | `index.tsx`, development only |
-| `useCarburetorValue`, `useComputedValue` (two demonstrated hooks interop APIs) | `Components/Header/ProgressBadge.tsx`; public interop also exports `useResourceValue` |
 | `waitForUpdate` | `__tests__/Demo/ToolingFeatures.test.tsx` |
 | `deepClone`, `EResourceStatus` | `TodoCarburetor.ts`, `ListStatus.tsx` |
 
-Not shown on purpose: `suspend()` (the demo keeps explicit loading states instead of Suspense
+Not shown on purpose: the hooks interop (`@react-carburetor/core/interop`), `suspend()` (the demo keeps explicit loading states instead of Suspense
 boundaries) and `CarburetorScope.dehydrate()`/`hydrate()`, which only make sense with server
 rendering.
 
-The public lint plugin supplies 57 rules, among them the optional `no-react-hooks-in-components` policy and the opt-in functional CSS class rules; see [lint rules](../docs/rules.md).
+The rules of the public lint plugin are listed in [lint rules](../docs/rules.md).

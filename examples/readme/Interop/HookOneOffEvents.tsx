@@ -1,3 +1,4 @@
+// carburetor-disable no-react-hooks-in-components
 import {Carburetor} from '@react-carburetor/core';
 import {useCarburetorEvent} from '@react-carburetor/core/interop';
 

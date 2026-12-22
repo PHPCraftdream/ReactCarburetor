@@ -1,3 +1,4 @@
+// carburetor-disable no-react-hooks-in-components
 import {ResourceCache} from '@react-carburetor/core';
 
 interface User {id: string; name: string}

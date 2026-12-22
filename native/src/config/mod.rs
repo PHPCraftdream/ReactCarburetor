@@ -102,7 +102,7 @@ pub const DEFAULT_SEVERITIES: &[(&str, Severity)] = &[
     ("no-parent-import", Severity::Off),
     ("prefer-function-component", Severity::Warn),
     ("prefer-readonly-array-param", Severity::Off),
-    ("no-react-hooks-in-components", Severity::Off),
+    ("no-react-hooks-in-components", Severity::Error),
     ("no-store-write-in-render", Severity::Error),
     ("no-tracked-data-mutation", Severity::Error),
     ("no-untrackable-draft-mutation", Severity::Warn),

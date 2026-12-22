@@ -1,3 +1,4 @@
+// carburetor-disable no-react-hooks-in-components
 // #region label
 import type {ReactElement} from 'react';
 import {Carburetor} from '@react-carburetor/core';

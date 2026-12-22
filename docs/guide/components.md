@@ -6,7 +6,8 @@ Reading stores in render, passing data to children, handlers and effects.
 
 Write a component that only displays its props as a function, wrapped in `memo` so it keeps skipping renders
 with equal props. Extend `AntiHookComponent` when the component reads a store, holds state, declares effects or
-hands `@bind` handlers to its children. The rule
+hands `@bind` handlers to its children. A component that needs a hook is such a class: hooks are off in
+components ([`no-react-hooks-in-components`](../rules.md#hook-free-components)). The rule
 [`prefer-function-component`](../hazards.md#h40--a-component-class-that-only-displays-its-props) points out the
 classes that need not be one.
 

@@ -71,18 +71,20 @@ describe('packaging the lint rules', () => {
         ]);
     });
 
-    test('Oxlint keeps hooks allowed by default and rejects only React-owned calls when opted in', () => {
+    test('Oxlint rejects React-owned hook calls through the recommended and the no-hooks preset alike', () => {
         const fixture = path.join(CONSUMER, 'noHooks.jsx');
         const host = path.join('node_modules', 'oxlint', 'bin', 'oxlint');
-        const baseline = run(host, ['-c', 'dist/lint/recommended.oxlintrc.json', '--format', 'agent', fixture]);
-        expect(baseline.status).toBe(0);
-        expect(baseline.output).not.toContain('carburetor(no-react-hooks-in-components)');
-        const enabled = run(host, ['-c', 'dist/lint/no-hooks.oxlintrc.json', '--format', 'agent', fixture]);
-        expect(enabled.status).toBe(1);
-        const locations = [...enabled.output.matchAll(
-            /noHooks\.jsx:(\d+):(\d+): error carburetor\(no-react-hooks-in-components\)/g
-        )].map(match => [Number(match[1]), Number(match[2])]);
-        expect(locations).toEqual([[4, 21], [9, 5], [14, 16]]);
+
+        for (const preset of ['recommended', 'no-hooks']) {
+            const config = `dist/lint/${preset}.oxlintrc.json`;
+            const {output, status} = run(host, ['-c', config, '--format', 'agent', fixture]);
+            const locations = [...output.matchAll(
+                /noHooks\.jsx:(\d+):(\d+): error carburetor\(no-react-hooks-in-components\)/g
+            )].map(match => [Number(match[1]), Number(match[2])]);
+
+            expect(status).toBe(1);
+            expect(locations).toEqual([[4, 21], [9, 5], [14, 16]]);
+        }
     });
 
     test('H31 reports when H29 and H30 are off in an ESLint flat config', () => {

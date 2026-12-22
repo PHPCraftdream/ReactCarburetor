@@ -1,6 +1,6 @@
 # Lint usage
 
-React Carburetor ships the catalogue rules of [hazards.md](../hazards.md), a few opt-in ones and the optional `no-react-hooks-in-components` policy rule. Recommended includes rules at their configured severities; `no-module-level-store` and the hook policy default to off. The same rules run through oxlint, ESLint, or the standalone binary.
+React Carburetor ships the catalogue rules of [hazards.md](../hazards.md), a few opt-in ones and the `no-react-hooks-in-components` policy rule. Recommended includes rules at their configured severities; `no-module-level-store` defaults to off. The same rules run through oxlint, ESLint, or the standalone binary.
 
 ## oxlint
 
@@ -25,14 +25,12 @@ The direct path works too:
 
 `require-module-function` accepts `scope: "all"` (default) or `"classes"`. The default analyzes clean nested functions throughout a file; `classes` limits nested-function findings to class bodies. Both retain eligible component-member analysis and cover clean callbacks in store classes. Unknown scope values or option keys are configuration errors.
 
-The recommended preset also switches oxlint's `typescript/unbound-method` off: it cannot see `@bind` (see [rules.md](../rules.md)). The optional hook-free preset is separate. It enables `carburetor/no-react-hooks-in-components: 'error'`:
+The recommended preset also switches oxlint's `typescript/unbound-method` off: it cannot see `@bind` (see [rules.md](../rules.md)). It also reports hooks in components; a codebase that keeps its hooks turns that rule off:
 
 ```json
 {
-  "extends": [
-    "@react-carburetor/core/lint/recommended.oxlintrc.json",
-    "@react-carburetor/core/lint/no-hooks.oxlintrc.json"
-  ]
+  "extends": ["@react-carburetor/core/lint/recommended.oxlintrc.json"],
+  "rules": {"carburetor/no-react-hooks-in-components": "off"}
 }
 ```
 

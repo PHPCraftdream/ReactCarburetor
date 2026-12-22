@@ -112,7 +112,7 @@ assignment would miss three quarters of the hazard.
 allocations (H29–H34, H40), with H23 and H26 folded into shared rules. H24 and H25 are not implemented;
 H27 is not a rule. The plugin registry totals 60 rules: the 34 catalogue rules, `require-hoisted-constant`,
 `max-render-lines`, three `useStoreEffect` rules (`no-store-read-in-effect-deps`, `no-inline-store-effect`,
-`prefer-store-effect`), the `no-unrecognized-base` setup check, optional
+`prefer-store-effect`), the `no-unrecognized-base` setup check,
 `no-react-hooks-in-components`, six house-style rules, two folder-size rules and eleven opt-in
 [functional-class rules](functional-classes.md); the native registries also total 60, 48 over
 TypeScript, ten over stylesheets and two over folders.
@@ -1536,7 +1536,8 @@ export const Badge = memo(function Badge({label}: {label: string}) {
 });
 ```
 
-Keep the class once the component reads a store, holds state, declares effects or hands out `@bind` handlers.
+The function stays free of hooks. Once the component reads a store, holds state, declares effects or hands out
+`@bind` handlers, it is an `AntiHookComponent` (see [Hook-free components](rules.md#hook-free-components)).
 
 **Rule** `prefer-function-component` — **warn**.
 

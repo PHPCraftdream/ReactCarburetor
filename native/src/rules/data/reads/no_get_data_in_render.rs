@@ -23,8 +23,9 @@ const CLASS_MESSAGE: &str =
 
 const FUNCTION_MESSAGE: &str =
     "getData() in render reads the state without subscribing to it, so this \
-    component will never re-render when the data changes. Read through \
-    useCarburetorValue(store, select) instead, which subscribes to exactly the fields you read.";
+    component will never re-render when the data changes. Make the \
+    component an AntiHookComponent and read through this.useCarburetor(store), which subscribes to \
+    exactly the fields you read.";
 
 struct Check<'s> {
     source: &'s Source<'s>,

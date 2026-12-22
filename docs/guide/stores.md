@@ -329,6 +329,7 @@ Use a stable `@bind` method; each handler owns one registration, replaced when s
 
 <!-- example:file examples/readme/Interop/HookOneOffEvents.tsx -->
 ```tsx
+// carburetor-disable no-react-hooks-in-components
 import {Carburetor} from '@react-carburetor/core';
 import {useCarburetorEvent} from '@react-carburetor/core/interop';
 

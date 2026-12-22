@@ -96,7 +96,7 @@ Eight rules take options, validated when the config loads: `require-module-funct
 [`../docs/rules.md`](../docs/rules.md). A missing default config is not an error — the defaults
 apply — but a `--config` path that is not there is, because the caller asked for that exact file.
 
-The defaults follow `../plugin/src/recommended.mts`; the optional hook-free rule and the
+The defaults follow `../plugin/src/recommended.mts`; the
 functional-class rules stay off until configured. The bridge applies each host's enabled rules and
 suppression comments. A native rule set to `off` never runs, so turning rules off makes the pass
 cheaper rather than only quieter.
@@ -108,17 +108,17 @@ imported from another file and not listed there is reported once by `no-unrecogn
 no other rule would check it. Disable recognition by suppressing a diagnostic or setting that rule's
 severity to `off`.
 
-**Optional hook-free component policy.** `no-react-hooks-in-components` is off by default.
-Enable it without changing the recommended rules:
+**Hook-free components.** `no-react-hooks-in-components` is an error by default. A codebase that keeps its
+hooks turns it off:
 
 ```bash
-carburetor-lint --rule=carburetor/no-react-hooks-in-components=error src
+carburetor-lint --rule=carburetor/no-react-hooks-in-components=off src
 ```
 
 It follows React import/require identities and unchanged aliases, including `use` itself, while
 leaving unrelated same-named functions and instance read APIs alone. The supplied Node plugin
-exposes the same optional `no-hooks` preset to Oxlint and ESLint; see
-[`../docs/rules.md`](../docs/rules.md#hook-free-components-optional).
+exposes the same rule alone as the `no-hooks` preset to Oxlint and ESLint; see
+[`../docs/rules.md`](../docs/rules.md#hook-free-components).
 This is an architectural check, not a zero-GC guarantee.
 
 

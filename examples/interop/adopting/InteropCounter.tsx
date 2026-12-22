@@ -1,3 +1,4 @@
+// carburetor-disable no-react-hooks-in-components
 // #region doc
 import {bind, Carburetor} from '@react-carburetor/core';
 import {useCarburetorValue} from '@react-carburetor/core/interop';

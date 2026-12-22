@@ -32,8 +32,8 @@ function run(host, args, expectedStatus = 1) {
     return row.stdout;
 }
 const recommended = require.resolve('@react-carburetor/core/lint/recommended.oxlintrc.json');
-const allowed = run('node_modules/oxlint/bin/oxlint', ['-c', recommended, '--format', 'agent', 'noHooks.jsx'], 0);
-assert.ok(!allowed.includes('carburetor(no-react-hooks-in-components)'));
+const byDefault = run('node_modules/oxlint/bin/oxlint', ['-c', recommended, '--format', 'agent', 'noHooks.jsx']);
+assert.equal(byDefault.split('carburetor(no-react-hooks-in-components)').length - 1, 3);
 const oxlint = run('node_modules/oxlint/bin/oxlint', ['-c', 'noHooks.oxlintrc.json', '--format', 'agent', 'noHooks.jsx']);
 assert.deepEqual([...oxlint.matchAll(/noHooks\.jsx:(\d+):(\d+): error carburetor\(no-react-hooks-in-components\)/g)]
     .map(match => [Number(match[1]), Number(match[2])]), [[4, 21], [9, 5], [14, 16]]);
@@ -44,7 +44,7 @@ assert.deepEqual(eslint.flatMap(result => result.messages.map(message => [messag
     ['carburetor/no-react-hooks-in-components', 2, 14, 16],
 ]);
 const manifest = JSON.parse(readFileSync(resolve(cwd, 'node_modules/@react-carburetor/core/package.json'), 'utf8'));
-const proof = {preset, hosts: 2, rejectedReactCallsPerHost: 3, recommendedAllowsReactHooks: true,
+const proof = {preset, hosts: 2, rejectedReactCallsPerHost: 3, recommendedRejectsReactHooks: true,
     version: manifest.version, native, passed: true};
 writeFileSync(resolve(output, 'packed-lint-proof.json'), JSON.stringify(proof, null, 2) + '\n');
 console.log(JSON.stringify(proof));

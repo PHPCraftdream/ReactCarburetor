@@ -2,7 +2,7 @@
 
 ## Why classes instead of hooks?
 
-The core API is hook-free: components extend `AntiHookComponent` (or `ScopedAntiHookComponent`) and read state inside `render()` via `this.useCarburetor`, which records a per-path subscription for exactly the fields the component read. If your codebase is hooks-first, an opt-in entry point, `@react-carburetor/core/interop`, exposes hook readers with the same path precision: `useCarburetorValue`, `useComputedValue` and `useResourceValue`. See [hooks interop in the README](guide/integration.md#hooks-interop).
+The core API is hook-free: components extend `AntiHookComponent` (or `ScopedAntiHookComponent`) and read state inside `render()` via `this.useCarburetor`, which records a per-path subscription for exactly the fields the component read. If your codebase is hooks-first, an opt-in entry point, `@react-carburetor/core/interop`, exposes hook readers with the same path precision: `useCarburetorValue`, `useComputedValue` and `useResourceValue`; the recommended lint preset reports hooks in components, so such a codebase turns [`no-react-hooks-in-components`](rules.md#hook-free-components) off. See [hooks interop](guide/integration.md#hooks-interop).
 
 ## Does it work with React 18 and 19?
 

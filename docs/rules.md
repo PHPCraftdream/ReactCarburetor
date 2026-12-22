@@ -4,11 +4,10 @@ The rules ship with the package as `@react-carburetor/core/lint`. This page is t
 name; [hazards.md](hazards.md) is the same material organised by mistake, with the code that
 triggers each one, why it is silent at runtime, and where the rule can be wrong.
 
-The recommended rules protect carburetor logic and allocation hygiene. The separately enabled
-`no-hooks` preset adds a component-architecture policy. The plugin registry contains **60 rules**:
+The recommended rules protect carburetor logic and allocation hygiene, and keep hooks out of components. The plugin registry contains **60 rules**:
 34 catalogue rules, `require-hoisted-constant`, `max-render-lines`, three `useStoreEffect` rules (`no-store-read-in-effect-deps`,
 `no-inline-store-effect`, `prefer-store-effect`), the `no-unrecognized-base` setup check, the
-optional `no-react-hooks-in-components` policy, six house-style rules, two
+`no-react-hooks-in-components` policy, six house-style rules, two
 [folder-size rules](#folder-size-rules-optional-off-by-default), and eleven opt-in
 [functional-class rules](#functional-classes). The native registries also have 60 entries: 48 over
 TypeScript, ten over stylesheets and two over folders. `no-module-level-store` and `one-export-per-file` are off in
@@ -16,9 +15,9 @@ recommended configuration; the functional-class rules are off until a `classes` 
 
 ## Functional component reads
 
-For subscribed client renders, use `useCarburetorValue` for store selections and
-`useComputedValue` for derived values; resource reads use `useResourceValue`. In `AntiHookComponent`
-classes, use `this.useCarburetor`/`this.useComputed` instead. Do not replace functional reads with
+A component that reads a store is an `AntiHookComponent` and uses `this.useCarburetor`, `this.useComputed` and
+`this.useResource`. In a codebase that keeps its hooks (see [Hook-free components](#hook-free-components)) the
+function forms are `useCarburetorValue`, `useComputedValue` and `useResourceValue`. Do not replace functional reads with
 `getData()` or `get()` (H1/H2), and do not start resource work or write stores during render (H11);
 move events to handlers and external synchronization to the appropriate resource/effect API, not
 React effects for synchronous store reads. H33/H34 cover memoization over hook reads and capturing
@@ -36,8 +35,8 @@ recognition.
 
 ## no-get-data-in-render (H1)
 
-Use `useCarburetorValue` in function components and `this.useCarburetor` in `AntiHookComponent`
-classes instead of `getData()` during render. Server Components are the exception: they have no
+Make the component an `AntiHookComponent` and read `this.useCarburetor(store)` instead of `getData()` during
+render; a codebase that keeps its hooks uses `useCarburetorValue`. Server Components are the exception: they have no
 client subscription, so a one-shot read is appropriate. Explain the exception on the preceding
 JavaScript line when suppressing it:
 
@@ -163,21 +162,26 @@ A single line is silenced with `// oxlint-disable-next-line carburetor/<rule>` o
 `// eslint-disable-next-line carburetor/<rule>`, placed directly above the reported line. A whole
 file takes `/* oxlint-disable carburetor/<rule> */`. Say why when silencing a rule.
 
-### Hook-free components (optional)
+### Hook-free components
 
-React hooks remain allowed by `recommended`. Enable the optional preset explicitly:
+A component is a function while it only displays its props. When it needs state, an effect or a store read, it
+is an `AntiHookComponent`, which has a method for each. `no-react-hooks-in-components` is `error` in the
+recommended preset: it reports the hooks of `react` and of `@react-carburetor/core/interop`.
+
+A codebase that keeps its hooks and reads stores through the interop entry turns the rule off:
 
 ```json
 {
-  "extends": [
-    "./node_modules/@react-carburetor/core/dist/lint/recommended.oxlintrc.json",
-    "./node_modules/@react-carburetor/core/dist/lint/no-hooks.oxlintrc.json"
-  ]
+  "extends": ["./node_modules/@react-carburetor/core/dist/lint/recommended.oxlintrc.json"],
+  "rules": {"carburetor/no-react-hooks-in-components": "off"}
 }
 ```
 
-The JSON is also exported as `@react-carburetor/core/lint/no-hooks.oxlintrc.json`. ESLint v9+ uses the
-same policy through the plugin's shareable config:
+or silences one file with `// carburetor-disable no-react-hooks-in-components`. A hook of another library, such as a
+router's, is not reported: read it in a small function component and pass the value down as a prop.
+
+The rule is also the whole of the `no-hooks` preset (`@react-carburetor/core/lint/no-hooks.oxlintrc.json`, or
+`carburetor.configs['no-hooks']` in ESLint v9+), for a config that does not extend the recommended one:
 
 <!-- example:file examples/api/lint/NoHooks.js#doc -->
 ```js
@@ -198,11 +202,11 @@ export default [
 ];
 ```
 
-`no-react-hooks-in-components` rejects statically resolved React `use` and `useX` calls in
+`no-react-hooks-in-components` rejects statically resolved `use` and `useX` calls of those two modules in
 PascalCase components, functions returning JSX, React `memo`/`forwardRef` callbacks, anonymous
 default exports, and recognized component classes. Named and namespace imports, CommonJS
 `require('react')`, destructuring, literal member names and unchanged local aliases retain React
-provenance. Local shadowing, type-only imports and use-prefixed functions from other modules do not.
+provenance. Local shadowing, type-only imports and use-prefixed functions from other modules are not reported.
 Instance methods such as `this.useCarburetor()` are not React hooks.
 
 This rule has no automatic conversion: changing component ownership requires a design decision.
@@ -253,7 +257,7 @@ until your project changes shape.
 | `no-memo-over-store-read` | warn | `useMemo`/`useCallback` over hook-read values; derive in the selector or a `Computed` | [H33](hazards.md) |
 | `no-capturing-hook-selector` | warn | Inline hook selector captures render state; select whole record then pick, or use `AntiHookComponent#useCarburetor` without a selector | [H34](hazards.md) |
 | `one-export-per-file` | off | A second runtime-value export in one file; every file ships at most one value, type exports are unlimited | [H36](hazards.md) |
-| `no-react-hooks-in-components` | off | React `use`/`useX` calls in components when the optional hook-free policy is enabled | [Optional policy](#hook-free-components-optional) |
+| `no-react-hooks-in-components` | error | A hook of `react` or of the interop entry called in a component; one that needs it is an `AntiHookComponent` | [Hook-free components](#hook-free-components) |
 | `no-store-write-in-render` | error | A write to a store while rendering, which notifies subscribers mid-render | [H11](hazards.md) |
 | `no-tracked-data-mutation` | error | A write to data from `useCarburetor`, which throws | [H9](hazards.md) |
 | `no-untrackable-draft-mutation` | warn | An in-place change to a `Map`, `Set` or `Date` through `draft`, which costs all path precision | [H10](hazards.md) |

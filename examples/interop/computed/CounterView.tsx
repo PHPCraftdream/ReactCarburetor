@@ -1,3 +1,4 @@
+// carburetor-disable no-react-hooks-in-components
 // #region view
 import {memo, type ReactElement} from 'react';
 import {Carburetor, Computed} from '@react-carburetor/core';

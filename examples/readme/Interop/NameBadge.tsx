@@ -1,3 +1,4 @@
+// carburetor-disable no-react-hooks-in-components
 import type {Carburetor} from '@react-carburetor/core';
 
 declare const profileCarburetor: Carburetor<{name: string}>;

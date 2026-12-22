@@ -26,8 +26,8 @@ const CLASS_MESSAGE: &str =
 
 const FUNCTION_MESSAGE: &str =
     "get() in render returns the derived value without subscribing to it, so this \
-    component will not re-render when it changes. Use useComputedValue(computed), which subscribes \
-    to the value rather than to its inputs.";
+    component will not re-render when it changes. Make the component an AntiHookComponent and read \
+    this.useComputed(computed), which subscribes to the value rather than to its inputs.";
 
 struct Check<'s> {
     source: &'s Source<'s>,

@@ -1,4 +1,9 @@
-//! Opt-in component architecture: React hooks belong outside hook-free components.
+//! Components call no hooks: what a hook does, `AntiHookComponent` has a method for.
+//!
+//! A component is a function while it only displays its props, and becomes an `AntiHookComponent` the
+//! moment it needs state, an effect or a store read. The hooks of `react` and of this library's own
+//! interop entry are both reported. A hook of another library is not: nothing says which method would
+//! replace it.
 
 use oxc_ast::ast::{CallExpression, Expression, FunctionBody, Program, ReturnStatement};
 use oxc_ast::AstKind;
@@ -24,6 +29,13 @@ mod bindings {
     use oxc_ast::AstKind;
     use oxc_ast_visit::{walk, Visit};
     use oxc_semantic::{ReferenceFlags, Semantic, SymbolId};
+
+    /// The modules whose hooks have a counterpart in `AntiHookComponent`.
+    const HOOK_MODULES: [&str; 2] = ["react", "@react-carburetor/core/interop"];
+
+    fn is_hook_module(name: &str) -> bool {
+        HOOK_MODULES.contains(&name)
+    }
 
     /// React reserves `use` and use-prefixed camel-case exports for hook-style functions.
     pub(super) fn is_hook_name(name: &str) -> bool {
@@ -52,7 +64,7 @@ mod bindings {
         if identifier.name != "require" || call.arguments.len() != 1 {
             return false;
         }
-        if !matches!(&call.arguments[0], Argument::StringLiteral(value) if value.value == "react") {
+        if !matches!(&call.arguments[0], Argument::StringLiteral(value) if is_hook_module(value.value.as_str())) {
             return false;
         }
         semantic.is_none_or(|semantic| {
@@ -82,7 +94,7 @@ mod bindings {
         pub(super) fn has_react_source(program: &Program<'_>) -> bool {
             if program.body.iter().any(|statement| {
                 matches!(statement,
-            Statement::ImportDeclaration(import) if import.source.value == "react"
+            Statement::ImportDeclaration(import) if is_hook_module(import.source.value.as_str())
                 && import.import_kind == ImportOrExportKind::Value)
             }) {
                 return true;
@@ -99,7 +111,8 @@ mod bindings {
                 let Statement::ImportDeclaration(import) = statement else {
                     continue;
                 };
-                if import.source.value != "react" || import.import_kind != ImportOrExportKind::Value
+                if !is_hook_module(import.source.value.as_str())
+                    || import.import_kind != ImportOrExportKind::Value
                 {
                     continue;
                 }
@@ -223,7 +236,7 @@ mod bindings {
     }
 }
 
-/// The optional rule's public diagnostic id.
+/// The rule's public diagnostic id.
 pub const RULE: &str = "carburetor/no-react-hooks-in-components";
 
 /// React component names begin with an uppercase ASCII letter.
@@ -362,9 +375,10 @@ impl<'a> Visit<'a> for Check<'a, '_> {
         if let Some(name) = self.bindings.call_name(&call.callee, self.semantic) {
             if is_hook_name(name) && self.in_component(call) {
                 self.diagnostics.push(report(self.source, call.span.start, RULE, format!(
-                    "React {name}() is forbidden in hook-free components. Use AntiHookComponent's \
-                     instance-owned state, reads and effects, or leave this optional preset disabled. \
-                     Hook-free code reduces render-time ownership work; it does not guarantee zero GC."
+                    "{name}() is a hook, and a component that needs one is an AntiHookComponent: \
+                     state and @bind methods, this.useCarburetor, this.useComputed and \
+                     this.useResource in render, this.useEffect in useEffects. A hooks-first codebase \
+                     turns this rule off."
                 )));
             }
         }
@@ -372,7 +386,7 @@ impl<'a> Visit<'a> for Check<'a, '_> {
     }
 }
 
-/// Runs only when explicitly enabled; files without React value imports need no semantic pass.
+/// Runs the rule over one parsed file; one without imports from a hook module has nothing to report.
 pub fn check(program: &Program<'_>, source: &Source<'_>, bases: &Bases) -> Vec<Diagnostic> {
     let semantic = build_semantic(program);
 
@@ -440,6 +454,17 @@ mod tests {
             return <Child/>;\n\
         }";
         assert_eq!(lines(&diagnose(source, check)), [] as [usize; 0]);
+    }
+
+    #[test]
+    fn the_hooks_of_the_interop_entry_are_hooks_too() {
+        let source = "import {useCarburetorValue, useComputedValue as read} from '@react-carburetor/core/interop';\n\
+        function Widget() {\n\
+            const count = useCarburetorValue(store, selectCount);\n\
+            return <p>{count}{read(total)}</p>;\n\
+        }\n\
+        function useTotal() { return read(total); }";
+        assert_eq!(lines(&diagnose(source, check)), [3, 4]);
     }
 
     #[test]

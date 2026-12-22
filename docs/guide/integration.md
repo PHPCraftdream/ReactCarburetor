@@ -4,6 +4,10 @@ Hooks interop, and the engine without React.
 
 ## Hooks interop
 
+The recommended lint preset reports hooks in components, these included: a component that needs one is an
+`AntiHookComponent`. This entry is for a codebase that keeps its hooks and turns
+[`no-react-hooks-in-components`](../rules.md#hook-free-components) off.
+
 The engine needs no hooks, but the ecosystem around it is hooks-first. An opt-in entry point
 bridges the boundary, with the same path precision: the selector is run through the tracking
 proxy to learn what it depends on.

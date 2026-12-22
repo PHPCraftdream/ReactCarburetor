@@ -7,7 +7,7 @@ for — and nothing tells you when a write reaches no subscriber, when a compone
 subscribed to, or when an effect's cleanup is silently dropped. The plugin and native registries each
 contain 60 rules: 34 catalogue rules, `require-hoisted-constant`, `max-render-lines`, three `useStoreEffect` rules
 (`no-store-read-in-effect-deps`, `no-inline-store-effect`, `prefer-store-effect`), the
-`no-unrecognized-base` setup check, the optional `no-react-hooks-in-components` policy, six
+`no-unrecognized-base` setup check, the `no-react-hooks-in-components` policy, six
 house-style rules, two folder-size rules, and eleven opt-in rules for [functional CSS classes](../functional-classes.md)
 in Tailwind v4 projects.
 
@@ -33,7 +33,7 @@ overwritten, and a configured vocabulary (families, slots, deliveries, trait kin
 generated. Import the file from your Tailwind entry (`@import "./classes.css";`) and lint as usual.
 [docs/functional-classes.md](../functional-classes.md)
 describes the floors, the configuration and every rule. [docs/rules.md](../rules.md) is the
-reference by rule name — what each catches, how to switch one off, and the optional `no-hooks`
+reference by rule name — what each catches, how to switch one off, and the `no-hooks`
 preset. [docs/hazards.md](../hazards.md) is the same material by mistake, with the code that
 triggers it, why it is silent at runtime, and where the rule can be wrong.
 

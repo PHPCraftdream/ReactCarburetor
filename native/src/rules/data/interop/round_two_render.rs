@@ -1,15 +1,15 @@
 use crate::rules::support::testing::diagnose;
 
 #[test]
-fn h1_function_component_get_data_message_points_to_hook() {
+fn h1_function_component_get_data_message_points_to_the_class() {
     let source = "function View({store}) { return <span>{store.getData().name}</span>; }";
     let diagnostics = diagnose(
         source,
         crate::rules::data::reads::no_get_data_in_render::check,
     );
     assert_eq!(diagnostics.len(), 1);
-    assert!(diagnostics[0].message.contains("useCarburetorValue"));
-    assert!(!diagnostics[0].message.contains("this.useCarburetor"));
+    assert!(diagnostics[0].message.contains("an AntiHookComponent and read through this.useCarburetor(store)"));
+    assert!(!diagnostics[0].message.contains("useCarburetorValue"));
 }
 
 #[test]
@@ -20,8 +20,8 @@ fn h2_zero_argument_computed_get_is_reported_and_keyed_get_is_not() {
         crate::rules::data::reads::no_computed_get_in_render::check,
     );
     assert_eq!(diagnostics.len(), 1);
-    assert!(diagnostics[0].message.contains("useComputedValue"));
-    assert!(!diagnostics[0].message.contains("this.useComputed"));
+    assert!(diagnostics[0].message.contains("an AntiHookComponent and read this.useComputed(computed)"));
+    assert!(!diagnostics[0].message.contains("useComputedValue"));
 
     let keyed = "function View({computed, key}) { return <span>{computed.get(key)}</span>; }";
     assert!(diagnose(
@@ -147,7 +147,7 @@ fn native_suppression_silences_the_named_rule_on_the_next_line() {
         &crate::rules::support::bases::Bases::default(),
     );
     assert_eq!(diagnostics.len(), 1);
-    assert!(diagnostics[0].message.contains("useCarburetorValue"));
+    assert!(diagnostics[0].message.contains("an AntiHookComponent and read through this.useCarburetor(store)"));
     assert!(!suppression.silenced(&diagnostics[0].rule, diagnostics[0].line));
 
     let suppressed = "// carburetor-disable-next-line carburetor/no-get-data-in-render -- Server Component: one-shot read, no subscription exists on the server\nfunction View({store}) { return <span>{store.getData().name}</span>; }";
