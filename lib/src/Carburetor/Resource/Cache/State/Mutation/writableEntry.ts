@@ -1,10 +1,10 @@
 /**
- * Resolves the writable view of one cache entry across a possible replacement of the whole root.
+ * Resolves the writable view of one cache entry that may be replaced under its key while it is written.
  *
  * Taken once the entry is known to exist: while the root still holds that very entry, writes go
- * through the writable view that was resolved then. If a reentrant publication replaced the root
- * meanwhile, the entry the caller looked at is gone, and every call resolves the key against the
- * draft again instead of writing into the retired object.
+ * through the writable view that was resolved then; once the key holds another entry, every call
+ * resolves it against the draft again. The root and the draft are the ones passed in: a replacement
+ * of the whole root is not followed, and what is still to be written stays in the retired graph.
  *
  * @param root - the cache data as it stood when the entry was read.
  * @param draft - the writable view of the cache data.

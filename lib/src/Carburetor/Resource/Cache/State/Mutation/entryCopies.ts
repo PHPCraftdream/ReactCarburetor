@@ -90,11 +90,12 @@ export const entryCopies = {
     ): IResourceCacheData<T> | undefined => {
         const entries = data.entries;
         const slot = Object.getOwnPropertyDescriptor(entries, key);
-        let restricted = entryCopies.isRootLocked(data) || slot?.writable === false || slot?.configurable === false;
-        for (const field of requestFieldNames) {
-            const descriptor = Object.getOwnPropertyDescriptor(entry, field);
-            if (descriptor?.writable === false) restricted = true;
-        }
+        // A field a non-extensible entry lacks cannot be added to it: JSON drops the undefined ones.
+        const restricted = entryCopies.isRootLocked(data) || slot?.writable === false || slot?.configurable === false
+            || requestFieldNames.some((field) => {
+                const descriptor = Object.getOwnPropertyDescriptor(entry, field);
+                return descriptor === undefined ? !Object.isExtensible(entry) : descriptor.writable === false;
+            });
         if (!restricted) return undefined;
 
         const copy = cloneOwnedGraph(data, undefined, (source, field, descriptor) => {

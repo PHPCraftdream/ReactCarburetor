@@ -518,10 +518,10 @@ export class ResourceCarburetor<T, TArgs extends TResourceArgs = []> extends Car
      * @param request - the in-flight request being settled; must still own the slot.
      * @param data - the loader's answer to publish and remember. */
     public [R.settleSuccess](request: ISlotRequest<TArgs>, data: T): void {
+        const now = storeLifecycle.now(this); // The caller's clock may dispose the store: read, then check.
         if (!this[R.isCurrent](request)) return;
         const runtime = this[R.ensureRuntime]();
         runtime.request = undefined;
-        const now = storeLifecycle.now(this);
         const previous = this.data;
         const next = prepareSlotPublication(
             previous, {status: EResourceStatus.Success, data, error: undefined, updatedAt: now},
@@ -564,6 +564,7 @@ export class ResourceCarburetor<T, TArgs extends TResourceArgs = []> extends Car
             message = 'Carburetor: resource failed';
             thrown = {error: descriptionError};
         }
+        const now = storeLifecycle.now(this); // As above: the check comes after the clock.
         if (this[R.runtime] !== runtime || this[R.operationVersion] !== request.generation
             || !this[R.isCurrent](request)) {
             if (thrown) throw thrown.error;
@@ -572,7 +573,7 @@ export class ResourceCarburetor<T, TArgs extends TResourceArgs = []> extends Car
         runtime.request = undefined;
         const previous = this.data;
         const next = prepareSlotPublication(previous,
-            {status: EResourceStatus.Error, data: previous.data, error: message, updatedAt: storeLifecycle.now(this)});
+            {status: EResourceStatus.Error, data: previous.data, error: message, updatedAt: now});
         runtime.answer = {key: request.key, owner: next ?? previous, failure: {value: error, message}};
         // A failed answer for this key must not be served from memory again (D4).
         this[R.memory].forget(request.key);
@@ -589,7 +590,7 @@ export class ResourceCarburetor<T, TArgs extends TResourceArgs = []> extends Car
                 const draft = this.draft;
                 applyResourceStatus(draft, EResourceStatus.Error);
                 draft.error = message;
-                draft.updatedAt = storeLifecycle.now(this);
+                draft.updatedAt = now;
             } finally {
                 this.emitUpdate();
             }

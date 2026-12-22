@@ -8,8 +8,9 @@ const isRequestField = (field: PropertyKey): boolean =>
     field === 'status' || field === 'data' || field === 'error' || field === 'updatedAt'
     || field === 'isIdle' || field === 'isPending' || field === 'isSuccess' || field === 'isError';
 
-/** Whether a descriptor permits writing, or is absent. */
-const isWritableFlag = (flag: PropertyDescriptor | undefined): boolean => flag?.writable !== false;
+/** Whether a descriptor permits writing, or is absent from a state that can still take the field. */
+const isWritableFlag = (flag: PropertyDescriptor | undefined, extensible: boolean): boolean =>
+    flag === undefined ? extensible : flag.writable !== false;
 
 /** Prepare a writable operational graph without changing a captured endpoint.
  *
@@ -23,15 +24,14 @@ export const prepareSlotRequest = <T>(state: IResourceData<T>): IResourceData<T>
     const flagDescriptors = ['isIdle', 'isPending', 'isSuccess', 'isError'].map(
         (field) => Object.getOwnPropertyDescriptor(state, field)
     );
-    if (status?.writable !== false && data?.writable !== false &&
-        error?.writable !== false && updatedAt?.writable !== false &&
-        flagDescriptors.every(isWritableFlag) &&
+    const extensible = Object.isExtensible(state);
+    if ([status, data, error, updatedAt, ...flagDescriptors].every(flag => isWritableFlag(flag, extensible)) &&
         (!status || 'value' in status) && (!data || 'value' in data) &&
         (!error || 'value' in error) && (!updatedAt || 'value' in updatedAt)) {
         return undefined;
     }
     const flags = resourceStatusFlags(EResourceStatus.Pending);
-    return cloneOwnedGraph(state, undefined, (source, field, descriptor) => {
+    const copy = cloneOwnedGraph(state, undefined, (source, field, descriptor) => {
         if (source === state && isRequestField(field)) {
             descriptor.writable = true;
             if (field === 'status') descriptor.value = EResourceStatus.Pending;
@@ -43,4 +43,6 @@ export const prepareSlotRequest = <T>(state: IResourceData<T>): IResourceData<T>
         }
         return descriptor;
     }, 'operational');
+    // Fields the state could not take have no descriptor to bake into; its copy takes them.
+    return Object.assign(copy, {status: EResourceStatus.Pending, error: undefined}, flags);
 };

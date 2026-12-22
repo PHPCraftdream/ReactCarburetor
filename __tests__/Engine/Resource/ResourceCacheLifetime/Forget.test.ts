@@ -4,6 +4,8 @@ import {ResourceCache} from "@/Carburetor/Resource/Cache/ResourceCache";
 import {persist} from "@/Carburetor/Tooling/persist";
 import {TestCache} from '../ResourceCache/Helpers/TestCache';
 import {transaction} from "@/Carburetor/Store/Transaction/transaction";
+import {storeLifecycle} from "@/Carburetor/Store/Diagnostics/Internal/StoreLifecycle";
+import type {ITestClock} from "@/Testing/ITestClock";
 
 const makeLoader = () => {
     const calls: string[] = [];
@@ -320,5 +322,112 @@ describe('ResourceCache clear', () => {
 
         // The live request resolves (to undefined): awaiting the load cannot hang.
         await expect(pending).resolves.toBeUndefined();
+    });
+});
+
+describe('ResourceCache operations interrupted by the caller\'s own code', () => {
+    /** A cache whose loader never answers by itself. */
+    const makeCache = () => {
+        const loader = makePendingLoader();
+        const failures: Array<(reason: unknown) => void> = [];
+        const cache = new TestCache<string, string>((key, signal) => new Promise<string>((resolve, reject) => {
+            failures.push(reject);
+            void loader.load(key, signal).then(resolve);
+        }));
+
+        return {cache, loader, failures};
+    };
+
+    test('clear lets go of a request its own removal started and then cancelled', async () => {
+        const {cache, loader} = makeCache();
+        const first = cache.load('a');
+        let nested: Promise<void> | undefined;
+
+        cache.setAnswer(['b'], 'stored');
+        loader.pending[0].signal.addEventListener('abort', () => { nested = cache.refresh('b'); });
+        cache.clear();
+
+        expect(loader.pending[1].signal.aborted).toBe(true);
+        await expect(nested as Promise<void>).resolves.toBeUndefined();
+        await expect(first).resolves.toBeUndefined();
+        expect(Object.keys(cache.getData().entries)).toEqual([]);
+    });
+
+    test('invalidateWhere stops asking and writes nothing once its condition disposes the cache', () => {
+        const {cache} = makeCache();
+
+        cache.setAnswer(['a'], 'one');
+        cache.setAnswer(['b'], 'two');
+        const before = cache.snapshot();
+        let asked = 0;
+
+        expect(() => cache.invalidateWhere(() => {
+            asked++;
+            cache.dispose();
+
+            return true;
+        })).toThrow('store has been disposed');
+        expect(asked).toBe(1);
+        expect(cache.getData()).toEqual(before);
+    });
+
+    test('a disposed cache is not written: invalidation refuses, clean-up does nothing', () => {
+        const {cache} = makeCache();
+
+        cache.setAnswer(['a'], 'one');
+        const before = cache.snapshot();
+        cache.dispose();
+
+        expect(() => cache.invalidate('a')).toThrow('store has been disposed');
+        expect(() => cache.invalidateAll()).toThrow('store has been disposed');
+        cache.abort('a');
+        cache.abortAll();
+        cache.forget('a');
+        cache.clear();
+        expect(cache.getData()).toEqual(before);
+    });
+
+    test('an abort listener that disposes during forget leaves the entry as it was', () => {
+        const {cache, loader} = makeCache();
+
+        void cache.load('a');
+        loader.pending[0].signal.addEventListener('abort', () => cache.dispose());
+        cache.forget('a');
+
+        expect(cache.getData().entries[cache.exposeKeyOf('a')].status).toBe(EResourceStatus.Pending);
+    });
+
+    test('an error whose text disposes the cache is not published', async () => {
+        const {cache, failures} = makeCache();
+        const request = cache.load('a');
+        const before = cache.snapshot();
+
+        failures[0]({toString: () => {
+            cache.dispose();
+
+            return 'offline';
+        }});
+
+        await expect(request).resolves.toBeUndefined();
+        expect(cache.getData()).toEqual(before);
+    });
+
+    test('a clock that disposes the cache while an answer is stamped publishes nothing', async () => {
+        const {cache, loader} = makeCache();
+        let armed = false;
+
+        storeLifecycle.useClock(cache, {now: (): number => {
+            if (armed) cache.dispose();
+
+            return 1;
+        }} as unknown as ITestClock);
+        const request = cache.load('a');
+        const before = cache.snapshot();
+
+        armed = true;
+        loader.pending[0].resolve('answer');
+
+        await expect(request).resolves.toBeUndefined();
+        expect(cache.getData()).toEqual(before);
     });
 });

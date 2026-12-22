@@ -6,6 +6,7 @@ const needsOwnership = <T>(data: IResourceCacheData<T>, key: string): boolean =>
     const entry = data.entries[key];
     if (!entry || (entry.invalidated === true && entry.failed === false)) return false;
     if (entryCopies.isRootLocked(data)) return true;
+    if (!Object.isExtensible(entry) && !('invalidated' in entry && 'failed' in entry)) return true;
     const slot = Object.getOwnPropertyDescriptor(data.entries, key);
     if (slot?.writable === false && slot.configurable === false) return true;
     return (entry.invalidated !== true && Object.getOwnPropertyDescriptor(entry, 'invalidated')?.writable === false)

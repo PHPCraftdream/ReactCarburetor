@@ -8,9 +8,9 @@ const isPublishField = (field: PropertyKey): boolean =>
     field === 'status' || field === 'data' || field === 'error' || field === 'updatedAt'
     || field === 'isIdle' || field === 'isPending' || field === 'isSuccess' || field === 'isError';
 
-/** Whether a descriptor accepts writes: an absent or writable value descriptor does. */
-const isWritableDescriptor = (descriptor: PropertyDescriptor | undefined): boolean =>
-    descriptor === undefined || ('value' in descriptor && descriptor.writable !== false);
+/** Whether a field accepts writes: a writable value descriptor, or none on a state that can take the field. */
+const isWritableDescriptor = (descriptor: PropertyDescriptor | undefined, extensible: boolean): boolean =>
+    descriptor === undefined ? extensible : 'value' in descriptor && descriptor.writable !== false;
 
 interface ISlotPublication<T> {
     status: EResourceStatus;
@@ -34,11 +34,14 @@ export const prepareSlotPublication = <T>(
         const descriptor = Object.getOwnPropertyDescriptor(state, field);
         return descriptor !== undefined && !('value' in descriptor);
     })) return undefined;
-    const writable = fields.every((field) => isWritableDescriptor(Object.getOwnPropertyDescriptor(state, field)));
+    const extensible = Object.isExtensible(state);
+    const writable = fields.every(
+        (field) => isWritableDescriptor(Object.getOwnPropertyDescriptor(state, field), extensible)
+    );
     if (writable) return undefined;
 
     const flags = resourceStatusFlags(publication.status);
-    return cloneOwnedGraph(state, undefined, (source, field, descriptor) => {
+    const copy = cloneOwnedGraph(state, undefined, (source, field, descriptor) => {
         if (source === state && isPublishField(field)) {
             descriptor.writable = true;
             if (field === 'status') descriptor.value = publication.status;
@@ -52,4 +55,6 @@ export const prepareSlotPublication = <T>(
         }
         return descriptor;
     }, 'operational');
+    // Fields the state could not take have no descriptor to bake into; its copy takes them.
+    return Object.assign(copy, publication, flags);
 };

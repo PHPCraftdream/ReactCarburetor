@@ -116,3 +116,54 @@ describe('a refused restart over a readonly pending state', () => {
         expect(resource.getData().status).toBe(EResourceStatus.Pending);
     });
 });
+
+describe.each(['preventExtensions', 'seal'] as const)('a state read back from JSON and closed with %s', close => {
+    /** A resource whose state is reinstalled as a server payload would be. */
+    const makeResource = () => {
+        const calls: Array<{resolve: (value: string) => void; reject: (error: unknown) => void}> = [];
+        const resource = new ResourceCarburetor<string, []>(
+            () => new Promise<string>((resolve, reject) => { calls.push({resolve, reject}); })
+        );
+        const reload = (): void => {
+            const state = JSON.parse(JSON.stringify(resource.getData())) as IResourceData<string>;
+
+            resource.setData(Object[close](state));
+        };
+
+        return {resource, calls, reload};
+    };
+
+    test('takes the answer of a request running over it', async () => {
+        const {resource, calls, reload} = makeResource();
+        const request = resource.load();
+
+        reload();
+        calls[0].resolve('answer');
+        await request;
+
+        expect(resource.getData()).toMatchObject({status: EResourceStatus.Success, data: 'answer'});
+        expect(resource.getData().updatedAt).toEqual(expect.any(Number));
+    });
+
+    test('takes a failure', async () => {
+        const {resource, calls, reload} = makeResource();
+        const request = resource.load();
+
+        reload();
+        calls[0].reject(new Error('offline'));
+        await request;
+
+        expect(resource.getData()).toMatchObject({status: EResourceStatus.Error, error: 'offline'});
+    });
+
+    test('restarts and publishes', async () => {
+        const {resource, calls, reload} = makeResource();
+
+        reload();
+        const request = resource.load();
+        calls[0].resolve('answer');
+        await request;
+
+        expect(resource.getData()).toMatchObject({status: EResourceStatus.Success, data: 'answer'});
+    });
+});

@@ -133,6 +133,8 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
         const prepared = prepareCacheRequest(this.data, key, entry);
         const next: IResourceEntry<T> = {...getInitialCacheEntry<T>(), data, updatedAt: storeLifecycle.now(this)};
         applyResourceStatus(next, EResourceStatus.Success);
+        // The clock is the caller's and may have disposed the cache.
+        if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
 
         // Detached before the publication, so nobody sees the cancelled request's Idle in between.
         const runtime = this[R.runtimeFor](key);
@@ -306,7 +308,7 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
         const runtime = this[R.runtimeFor](key) as ICacheRuntime<T>;
         runtime.request = undefined;
         request.controller.abort();
-        if (!this[R.hasRequest](key)) {
+        if (!this[R.hasRequest](key) && !storeLifecycle.isDisposed(this)) {
             try {
                 const current = this.data.entries[key];
                 if (!written) {
@@ -406,6 +408,8 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
      * @param data - loader value adopted verbatim.
      */
     public [R.settleSuccess](key: string, request: ICacheRequest, data: T): void {
+        // The clock is the caller's and may dispose the cache: read before asking whether to publish.
+        const now = storeLifecycle.now(this);
         if (!this[R.isCurrent](key, request)) return;
         const runtime = this[R.runtimeFor](key) as ICacheRuntime<T>;
         runtime.request = undefined;
@@ -425,7 +429,7 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
             applyResourceStatus(current(), EResourceStatus.Success);
             current().data = data;
             current().error = undefined;
-            current().updatedAt = storeLifecycle.now(this);
+            current().updatedAt = now;
             current().refreshing = false;
             current().invalidated = invalidated;
             current().failed = false;

@@ -1,5 +1,6 @@
 import {EResourceStatus} from '@/Carburetor/Models/Enums/EResourceStatus';
 import {writableEntry} from '@/Carburetor/Resource/Cache/State/Mutation/writableEntry';
+import {IResourceCacheData} from '@/Carburetor/Models/Resource';
 import {TestCache} from '../Helpers/TestCache';
 
 interface IEntry {n: number}
@@ -123,5 +124,63 @@ describe('a deeply frozen cache state installed while a request runs', () => {
         expect(cache.getEntry('b')).toMatchObject({data: 'other', invalidated: true});
         expect(cache.getEntry('c')).toMatchObject({data: 'third'});
         expect(Object.keys(cache.getData().entries)).toEqual([cache.exposeKeyOf('b'), cache.exposeKeyOf('c')]);
+    });
+});
+
+describe.each(['preventExtensions', 'seal'] as const)('entries read back from JSON and closed with %s', close => {
+    /** A cache over a loader the test answers, and a way to reinstall its state as a server payload would be. */
+    const makeCache = () => {
+        const calls: Array<{resolve: (value: string) => void; reject: (error: unknown) => void}> = [];
+        const cache = new TestCache<string, string>(
+            () => new Promise<string>((resolve, reject) => { calls.push({resolve, reject}); }), {ttl: Infinity}
+        );
+        const reload = (): void => {
+            // JSON drops the undefined fields, and a closed entry cannot take them back.
+            const state = JSON.parse(JSON.stringify(cache.getData())) as IResourceCacheData<string>;
+
+            Object.values(state.entries).forEach(entry => { Object[close](entry); });
+            cache.setData(state);
+        };
+
+        return {cache, calls, reload};
+    };
+
+    test('take the answer of a first load', async () => {
+        const {cache, calls, reload} = makeCache();
+        const request = cache.load('a');
+
+        reload();
+        calls[0].resolve('answer');
+        await request;
+
+        expect(cache.getEntry('a')).toMatchObject({
+            status: EResourceStatus.Success, isSuccess: true, data: 'answer', error: undefined,
+        });
+        expect(cache.getData().entries[cache.exposeKeyOf('a')].updatedAt).toEqual(expect.any(Number));
+    });
+
+    test('take a failure', async () => {
+        const {cache, calls, reload} = makeCache();
+        const request = cache.load('a');
+
+        reload();
+        calls[0].reject(new Error('offline'));
+        await request;
+
+        expect(cache.getEntry('a')).toMatchObject({status: EResourceStatus.Error, isError: true, error: 'offline'});
+    });
+
+    test('restart over an answer they already hold', async () => {
+        const {cache, calls, reload} = makeCache();
+        const first = cache.load('a');
+
+        calls[0].resolve('old');
+        await first;
+        reload();
+        const second = cache.refresh('a');
+        calls[1].resolve('new');
+        await second;
+
+        expect(cache.getEntry('a')).toMatchObject({data: 'new', refreshing: false});
     });
 });

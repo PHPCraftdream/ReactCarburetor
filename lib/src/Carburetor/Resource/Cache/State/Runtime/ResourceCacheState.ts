@@ -1,7 +1,5 @@
 import {R} from "../../../../Store/Diagnostics/Internal/ResourceSymbols";
 import {S} from "../../../../Store/Diagnostics/Internal/StoreIdentity";
-import {getInitialCacheEntry} from '../getInitialCacheEntry';
-import {PATH_SEPARATOR} from '../../../../Store/Paths/PathSeparator';
 import {EResourceStatus} from "../../../../Models/Enums/EResourceStatus";
 import {
     IResourceCacheData,
@@ -30,20 +28,9 @@ import {EvictionLedger} from "../../EvictionLedger";
 import {DEFAULT_MAX_ENTRIES, DEFAULT_TTL, ICacheRequest, ICacheRuntime} from "./Models";
 import {trimCacheRuntime} from "./Registry";
 import {requestSettlement} from "./requestSettlement";
-
-/** The prefix of every entry path, built once rather than per checked read. */
-const ENTRIES_PREFIX = 'entries' + PATH_SEPARATOR;
+import {skipDefaultCreation} from "./skipDefaultCreation";
 
 const abortCacheRequest = (request: ICacheRequest): void => request.controller.abort();
-
-/** The field names of an untouched entry, built once: `subscribe` only asks whether a field is one. */
-const DEFAULT_ENTRY_FIELDS: object = getInitialCacheEntry<unknown>();
-
-/** Whether an entry holds nothing but what a first request's Pending publication puts there. */
-const isDefaultPending = (entry: IResourceEntry<unknown> | undefined): boolean =>
-    entry === undefined || (entry.status === EResourceStatus.Pending && entry.data === undefined &&
-        entry.error === undefined && entry.updatedAt === undefined &&
-        !entry.refreshing && !entry.invalidated && !entry.failed);
 
 /** Owns cache root installation, cancellation, invalidation and eviction. */
 export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends Carburetor<IResourceCacheData<T>> {
@@ -200,59 +187,11 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
         if (options.id !== undefined && Object.prototype.hasOwnProperty.call(this[S.subscribers], options.id)) {
             this[R.eviction].release();
         }
-        // Creating a Pending entry changes its ancestor path, but data-only readers still
-        // see exactly the absent defaults (status/isIdle/isPending excepted). Suppress only
-        // that first default-only creation; all subsequent notifications remain untouched.
-        const absent = new Set<string>();
         const reads = options.reads;
-        if (reads !== undefined && reads.size > 0) {
-            for (const path of reads) {
-                const end = path.lastIndexOf(PATH_SEPARATOR);
-                const parent = path.slice(0, end);
-                const field = path.slice(end + 1);
-                if (!parent.startsWith(ENTRIES_PREFIX) || field === 'status' ||
-                    field === 'isIdle' || field === 'isPending' ||
-                    !Object.prototype.hasOwnProperty.call(DEFAULT_ENTRY_FIELDS, field)) {
-                    absent.clear();
-                    break;
-                }
-                const escaped = parent.slice('entries'.length + PATH_SEPARATOR.length);
-                const key = escaped.includes('~') ?
-                    escaped.replace(/~1/g, PATH_SEPARATOR).replace(/~0/g, '~') : escaped;
-                if (this.data.entries[key]) {
-                    absent.clear();
-                    break;
-                }
-                absent.add(key);
-            }
-        }
-        if (absent.size === 0) return super.subscribe(callback, options);
-        let epoch = this[R.removalEpoch];
-        return super.subscribe(() => {
-            // A removal since the last delivery (even one collapsed with the creation) must render: the
-            // reader has to reload what vanished.
-            const removed = epoch !== this[R.removalEpoch];
-            epoch = this[R.removalEpoch];
-            // One pass, no copy of the set: every awaited entry still default, and whether all exist by now.
-            let defaultCreation = !removed && absent.size > 0;
-            let allCreated = true;
-            if (defaultCreation) {
-                for (const key of absent) {
-                    const entry = this.data.entries[key];
-                    if (entry === undefined) allCreated = false;
-                    else if (!isDefaultPending(entry)) {
-                        defaultCreation = false;
-                        break;
-                    }
-                }
-            }
-            if (defaultCreation) {
-                if (allCreated) absent.clear();
-            } else {
-                absent.clear();
-                callback();
-            }
-        }, options);
+        const wrapped = reads?.size ? skipDefaultCreation(
+            callback, reads, () => this.data.entries, () => this[R.removalEpoch]
+        ) : undefined;
+        return super.subscribe(wrapped ?? callback, options);
     }
 
     /** Unsubscribe and release any entry the reader retained.
@@ -306,6 +245,7 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
         const key = this[R.keyOf](args);
         const entry = this.data.entries[key];
         if (!entry) return;
+        if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
         const prepared = prepareCacheInvalidation(this.data, key);
         const runtime = this[R.runtimeFor](key);
         if (runtime?.request) runtime.invalidationEpoch++;
@@ -335,7 +275,16 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
      * An entry the condition itself removes or replaces after picking it is left alone.
      */
     public invalidateWhere(match: (key: unknown, entry: TReadonly<IResourceEntry<T>>) => boolean): void {
-        this[R.invalidateKeys](selectCacheKeys(() => this.data, match));
+        const alive = (): void => {
+            if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
+        };
+        alive();
+        this[R.invalidateKeys](selectCacheKeys(() => this.data, (key, entry) => {
+            const picked = match(key, entry);
+            // The condition is the caller's code: once it disposes the cache, nothing more is asked or written.
+            alive();
+            return picked;
+        }));
     }
 
     /** Preflight then mark the given entries stale in one publication.
@@ -344,6 +293,7 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
      */
     private [R.invalidateKeys](keys: readonly string[]): void {
         if (keys.length === 0) return;
+        if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
         const prepared = prepareCacheInvalidation(this.data, keys);
         for (const key of keys) {
             const runtime = this[R.runtimeFor](key);
@@ -375,6 +325,8 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
      * dynamic bind keeps the override reachable.
      */
     public clear(): void {
+        // Clearing a disposed cache does nothing, as disposing it again does.
+        if (storeLifecycle.isDisposed(this)) return;
         this[R.bulkDepth]++;
         try {
             const keys = Object.keys(this.data.entries);
@@ -402,7 +354,12 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
                 }
             }
 
-            keys.forEach((key: string) => this[R.forgetKey](key));
+            keys.forEach((key: string) => {
+                // An earlier key's listener may have started this request: what this call cancels, it lets go.
+                const request = this[R.runtimeFor](key)?.request;
+                this[R.forgetKey](key);
+                if (request?.controller.signal.aborted) requestSettlement.release(request);
+            });
             // Every captured request must settle: forgetKey already aborted the ordinary
             // ones, so this abort only fires for a request forgetKey never reached (its
             // entry was removed by a public replacement). A reentrant same-key request
@@ -448,7 +405,7 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
      */
     public [R.forgetKey](key: string): void {
         this[R.abortKey](key);
-        if (this[R.hasRequest](key)) return;
+        if (this[R.hasRequest](key) || storeLifecycle.isDisposed(this)) return;
         if (!this.data.entries[key]) {
             this[R.runtimeRecords]?.delete(key);
             if (this[R.runtimeRecords]?.size === 0) this[R.runtimeRecords] = undefined;
@@ -475,7 +432,8 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
      * @param deferNotification - deliver the removal on a microtask when true.
      */
     public [R.evict](deferNotification: boolean = false): void {
-        if (this[R.eviction].shouldSkip(this[R.maxEntries])) return;
+        // A subscriber of the publication that led here may have disposed the cache.
+        if (storeLifecycle.isDisposed(this) || this[R.eviction].shouldSkip(this[R.maxEntries])) return;
         const doomed = this[R.eviction].selectVictims(this[R.maxEntries], (key: string): boolean => {
             return this[R.hasRequest](key) || this[S.subscriberIndex].hasReaderAt(joinPath('entries', key));
         });
@@ -520,15 +478,15 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
         return !this[R.hasRequest](key) && !this[S.subscriberIndex].hasReaderAt(joinPath('entries', key));
     }
 
-    /** Whether the key is still as this request left it: the same record, no newer request.
+    /** Whether the key is still as this request left it: a live cache, the same record, no newer request.
      *
      * @param key - encoded cache key.
      * @param runtime - the record the request was filed in.
      * @param request - the request that left it.
      */
     public [R.isVacant](key: string, runtime: ICacheRuntime<T>, request: ICacheRequest): boolean {
-        return this[R.runtimeFor](key) === runtime && runtime.generation === request.generation
-            && runtime.request === undefined;
+        return !storeLifecycle.isDisposed(this) && this[R.runtimeFor](key) === runtime
+            && runtime.generation === request.generation && runtime.request === undefined;
     }
 
     /** Write one existing entry and publish once, through an owned copy when the state is locked.
