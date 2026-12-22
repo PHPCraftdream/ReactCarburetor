@@ -1505,7 +1505,7 @@ For a value one component uses, `connectSelection` also works: its selector runs
 `keyedComputed(...)` call inside a component class, also as `this['props']` or taken out with
 `const {props} = this`. In a `function` inside the body `this` is its own, so it is not reported unless the
 function is handed the outer one as its context: `fn.bind(this)`, `fn.call(this)`, `fn.apply(this)`,
-`rows.map(fn, this)` and the other array methods with a `thisArg`. A computed created in render is reported by H38
+`Reflect.apply(fn, this, args)`, `rows.map(fn, this)` and the other array methods with a `thisArg`. A computed created in render is reported by H38
 instead.
 
 **False positives.** A prop that never changes during the life of the component.

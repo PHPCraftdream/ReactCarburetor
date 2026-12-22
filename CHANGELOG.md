@@ -80,9 +80,18 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   stopped; before, a selector whose reads had moved filed the subscription again and `onChange` still ran.
 - `createTestClock().attach` and a test scope drive a store created by the other module format (ESM or CJS).
   Before, `attach` threw and a scope left the store on real timers.
-- `useCarburetorValue` keeps its subscription when the new one is refused, and renders an inline selector's `-0`
-  after `0`.
-- A `CarburetorScope` records an owner without searching the ones it has, so many instances cost linear work.
+- `useCarburetorValue` keeps its subscription when the new one is refused, attaches the new one once more after the
+  turn, and renders an inline selector's `-0` after `0`.
+- A `CarburetorScope` records an owner without searching the ones it has, so many instances cost linear work. An
+  instance the test clock cannot be attached to is now owned as well: its token stays free and `dispose()` closes it.
+- `ResourceCache.abort()` and `abortAll()` no longer leave an entry reading as loading when an abort listener writes
+  to a locked neighbour.
+- A load replaced by a `refresh` that was itself superseded before starting no longer raises an unhandled rejection
+  in `useResource` and `useResourceValue`.
+- A `ResourceCarburetor` whose restart over a locked Pending state fails to publish reads as Idle.
+- When recovering from a failed request or subscription fails too, the second failure reaches `setFailureHandler` and
+  is printed in development instead of disappearing.
+- `no-props-in-computed` sees the component's `this` handed over by `Reflect.apply(fn, this, args)`.
 
 ## [0.4.0] - 2026-12-07
 

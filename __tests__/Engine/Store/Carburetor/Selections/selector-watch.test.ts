@@ -141,6 +141,8 @@ describe('watch(select, onChange)', () => {
 
             expect(seen).toEqual([]);
             expect(runs).toBe(afterStop);
+            // Stopped by the earlier subscriber, the selector does not run in that publication at all.
+            expect(afterStop).toBe(stopper === 'an earlier subscriber' ? 1 : 2);
         }
     );
 

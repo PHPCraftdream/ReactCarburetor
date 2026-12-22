@@ -62,8 +62,9 @@ const THIS_ARG_METHODS: [&str; 10] = [
 ];
 
 /// Whether the function at `span` is handed the `this` around it: `fn.bind(this)`, `fn.call(this)`,
-/// `fn.apply(this)`, `rows.map(fn, this)` and `Array.from(rows, fn, this)`. `this` anywhere else is an
-/// ordinary argument. `ancestors` start at the function's parent.
+/// `fn.apply(this)`, `Reflect.apply(fn, this, args)`, `rows.map(fn, this)` and
+/// `Array.from(rows, fn, this)`. `this` anywhere else is an ordinary argument. Methods are recognised by
+/// name, without knowing what they are called on. `ancestors` start at the function's parent.
 fn handed_outer_this<'a>(ancestors: impl Iterator<Item = AstKind<'a>>, span: Span) -> bool {
     let is_this = |argument: Option<&Argument<'_>>| {
         argument
@@ -107,12 +108,15 @@ fn handed_outer_this<'a>(ancestors: impl Iterator<Item = AstKind<'a>>, span: Spa
             let Some(method) = call.callee.get_inner_expression().as_member_expression() else {
                 return false;
             };
-            let from_array = matches!(
-                method.object().get_inner_expression(),
-                Expression::Identifier(array) if array.name == "Array"
-            );
+            let on = |global: &str| {
+                matches!(
+                    method.object().get_inner_expression(),
+                    Expression::Identifier(object) if object.name == global
+                )
+            };
             let position = match method.static_property_name() {
-                Some("from") if from_array => 1,
+                Some("from") if on("Array") => 1,
+                Some("apply") if on("Reflect") => 0,
                 Some(name) if THIS_ARG_METHODS.contains(&name) => 0,
                 _ => return false,
             };
@@ -370,6 +374,7 @@ class Row extends AntiHookComponent {
             "(function () { return this.props.factor; }).apply(this, [])",
             "read(store).rows.filter(function () { return this.props.factor; }, this)",
             "Array.from(read(store).rows, function () { return this.props.factor; }, this)",
+            "Reflect.apply(function () { return this.props.factor; }, this, [])",
             "function () { return this.props.factor; }['call'](this)",
             "function () { return this.props.factor; }['bind'](this)",
             "(function () { return this.props.factor; })[`apply`](this, [])",
@@ -392,6 +397,8 @@ class Row extends AntiHookComponent {
             "read(store).rows.map(function () { return this.props.factor; }, {}, this)",
             "register(function () { return this.props.factor; }, this)",
             "Other.from(read(store).rows, function () { return this.props.factor; }, this)",
+            "Reflect.apply(function () { return this.props.factor; }, {props: {factor: 2}}, [this])",
+            "Other.apply(function () { return this.props.factor; }, this, [])",
         ] {
             let source = field(&format!("    a = computed((read) => {body});"));
 
