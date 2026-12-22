@@ -164,7 +164,7 @@ describe('component event subscriptions', () => {
         expect(values).toEqual([1, 3]);
         expect([other.registrations, other.disposals]).toEqual([2, 1]);
 
-        act(() => mounted.forceUpdate());
+        act(() => { mounted.forceUpdate(); });
         act(() => other.pong(4));
         expect(values).toEqual([1, 3, 4]);
         view.unmount();

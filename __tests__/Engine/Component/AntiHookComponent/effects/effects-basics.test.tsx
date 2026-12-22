@@ -358,7 +358,7 @@ describe('<AntiHookComponent />', () => {
         const internals = instance as unknown as Record<symbol, unknown>;
 
         expect([C.connections, C.wake, C.attemptReader, C.effects, C.eventSubscriptions, C.tracked]
-            .map(slot => internals[slot])).toEqual(new Array(6).fill(undefined));
+            .map(slot => internals[slot])).toEqual(Array.from({length: 6}, () => undefined));
     });
 
     test('a component that reads a store keeps one update callback for life', () => {

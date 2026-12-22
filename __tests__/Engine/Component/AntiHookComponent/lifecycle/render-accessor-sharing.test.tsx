@@ -186,6 +186,7 @@ describe('render accessor sharing', () => {
                 const inner = this.render.bind(this);
 
                 this.render = (): React.ReactNode => {
+                    // oxlint-disable-next-line carburetor/no-use-carburetor-outside-render -- It is the render.
                     const outer = this.useCarburetor(store).other;
 
                     return <div className="value">{outer}:{inner()}</div>;
