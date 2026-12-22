@@ -1,6 +1,6 @@
 # Lint usage
 
-React Carburetor ships 29 registry rules: 28 catalogue rules plus the optional `no-react-hooks-in-components` policy rule. Recommended includes rules at their configured severities; `no-module-level-store` and the hook policy default to off. The same rules run through oxlint, ESLint, or the standalone binary.
+React Carburetor ships the catalogue rules of [hazards.md](../hazards.md), a few opt-in ones and the optional `no-react-hooks-in-components` policy rule. Recommended includes rules at their configured severities; `no-module-level-store` and the hook policy default to off. The same rules run through oxlint, ESLint, or the standalone binary.
 
 ## oxlint
 

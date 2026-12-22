@@ -66,6 +66,18 @@ pub fn referenced_symbol(
         .and_then(|id| semantic.scoping().get_reference(id).symbol_id())
 }
 
+/// The factory a `computed(...)` or `keyedComputed(...)` call names, for the rules about computed
+/// bodies; a method of that name belongs to somebody else.
+pub fn computed_factory(call: &CallExpression<'_>) -> Option<&'static str> {
+    let Expression::Identifier(identifier) = &call.callee else {
+        return None;
+    };
+
+    ["computed", "keyedComputed"]
+        .into_iter()
+        .find(|name| identifier.name == *name)
+}
+
 /// Whether a call is `storeEffect(store, select, effect)` or `storeEffect(computed, effect)`,
 /// called by name or through a namespace import (`Engine.storeEffect(...)`), never on `this`.
 pub fn is_store_effect(call: &CallExpression<'_>) -> bool {

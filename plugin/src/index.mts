@@ -21,6 +21,8 @@ import {noInlineStoreEffect} from "./Rules/Effects/noInlineStoreEffect.mts";
 import {preferStoreEffect} from "./Rules/Effects/preferStoreEffect.mts";
 import {requireEffectDeps} from "./Rules/Effects/requireEffectDeps.mts";
 import {noComputedGetInComputed} from "./Rules/Data/Reads/noComputedGetInComputed.mts";
+import {noComputedInRender} from "./Rules/Data/Derived/noComputedInRender.mts";
+import {noPropsInComputed} from "./Rules/Data/Derived/noPropsInComputed.mts";
 import {noComputedGetInRender} from "./Rules/Data/Reads/noComputedGetInRender.mts";
 import {noEscapingTrackedData} from "./Rules/Data/Reads/noEscapingTrackedData.mts";
 import {noGetDataInRender} from "./Rules/Data/Reads/noGetDataInRender.mts";
@@ -78,6 +80,8 @@ const plugin: IPlugin = {
         'no-closure-in-update': noClosureInUpdate,
         'require-hoisted-constant': requireHoistedConstant,
         'no-computed-get-in-computed': noComputedGetInComputed,
+        'no-computed-in-render': noComputedInRender,
+        'no-props-in-computed': noPropsInComputed,
         'no-computed-get-in-render': noComputedGetInRender,
         'no-capturing-hook-selector': noCapturingHookSelector,
         'no-memo-over-store-read': noMemoOverStoreRead,

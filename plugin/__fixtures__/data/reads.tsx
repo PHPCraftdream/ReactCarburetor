@@ -34,5 +34,19 @@ export class Row extends AntiHookComponent<{id: string}> {
     }
 }
 
+class Derived extends AntiHookComponent<{id: string}> {
+    // no-props-in-computed
+    private readonly title = computed((read) => read(store).items[this.props.id].title);
+
+    public render() {
+        // no-computed-in-render
+        const size = computed((read) => Object.keys(read(store).items).length);
+
+        return <span title={this.useComputed(this.title)}>{this.useComputed(size)}</span>;
+    }
+}
+
+void Derived;
+
 // no-computed-get-in-computed
 export const doubled = computed(() => visibleCount.get() * 2);

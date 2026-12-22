@@ -8,19 +8,16 @@
 //!
 //! This rule tracks which `computed(...)` call encloses a node and what that body named its reader.
 
-use oxc_ast::ast::{Argument, CallExpression, Expression, FormalParameters, Program};
+use oxc_ast::ast::{Argument, CallExpression, FormalParameters, Program};
 
 use crate::rules::report;
 use crate::rules::support::bases::Bases;
-use crate::rules::support::names::{call_receiver_name, member_call_name};
+use crate::rules::support::names::{call_receiver_name, computed_factory, member_call_name};
 use crate::rules::support::walk::{walk_rule, Context, Rule};
 use crate::{Diagnostic, Source};
 
 /// The id this rule reports under; the registry keys its severity by it.
 pub const RULE: &str = "carburetor/no-computed-get-in-computed";
-
-/// The factories that take a computed body.
-const COMPUTED_FACTORIES: [&str; 2] = ["computed", "keyedComputed"];
 
 /// The reader parameter a computed body was handed, when it named one.
 fn reader_name<'a>(call: &'a CallExpression<'a>) -> Option<&'a str> {
@@ -48,16 +45,6 @@ fn first_parameter_name<'a>(parameters: &'a FormalParameters<'a>) -> Option<&'a 
         .map(|identifier| identifier.name.as_str())
 }
 
-/// Whether a call is `computed(...)` or `keyedComputed(...)`.
-fn is_computed_factory(callee: &Expression<'_>) -> bool {
-    match callee {
-        Expression::Identifier(identifier) => {
-            COMPUTED_FACTORIES.contains(&identifier.name.as_str())
-        }
-        _ => false,
-    }
-}
-
 struct Check<'s> {
     source: &'s Source<'s>,
     diagnostics: Vec<Diagnostic>,
@@ -73,7 +60,7 @@ impl<'a, 's> Rule<'a> for Check<'s> {
     }
 
     fn call(&mut self, call: &CallExpression<'a>, _context: &Context) {
-        if is_computed_factory(&call.callee) {
+        if computed_factory(call).is_some() {
             self.readers.push(reader_name(call).map(str::to_string));
         } else {
             self.check(call);
@@ -81,7 +68,7 @@ impl<'a, 's> Rule<'a> for Check<'s> {
     }
 
     fn leave_call(&mut self, call: &CallExpression<'a>, _context: &Context) {
-        if is_computed_factory(&call.callee) {
+        if computed_factory(call).is_some() {
             self.readers.pop();
         }
     }

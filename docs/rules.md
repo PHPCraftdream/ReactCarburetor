@@ -5,12 +5,12 @@ name; [hazards.md](hazards.md) is the same material organised by mistake, with t
 triggers each one, why it is silent at runtime, and where the rule can be wrong.
 
 The recommended rules protect carburetor logic and allocation hygiene. The separately enabled
-`no-hooks` preset adds a component-architecture policy. The plugin registry contains **57 rules**:
-31 catalogue rules, `require-hoisted-constant`, `max-render-lines`, three `useStoreEffect` rules (`no-store-read-in-effect-deps`,
+`no-hooks` preset adds a component-architecture policy. The plugin registry contains **59 rules**:
+33 catalogue rules, `require-hoisted-constant`, `max-render-lines`, three `useStoreEffect` rules (`no-store-read-in-effect-deps`,
 `no-inline-store-effect`, `prefer-store-effect`), the `no-unrecognized-base` setup check, the
 optional `no-react-hooks-in-components` policy, six house-style rules, two
 [folder-size rules](#folder-size-rules-optional-off-by-default), and eleven opt-in
-[functional-class rules](#functional-classes). The native registries also have 57 entries: 45 over
+[functional-class rules](#functional-classes). The native registries also have 59 entries: 47 over
 TypeScript, ten over stylesheets and two over folders. `no-module-level-store` and `one-export-per-file` are off in
 recommended configuration; the functional-class rules are off until a `classes` section turns them on.
 
@@ -234,6 +234,8 @@ until your project changes shape.
 | `no-closure-in-update` | warn | A capturing inline callback passed to `this.update` in a recognized store member; pass a module-level mutator and its arguments to `this.update` instead | [H32](hazards.md) |
 | `no-computed-get-in-computed` | error | A computed reading a source with `get()`/`getData()` instead of its reader, so it registers no dependency and never invalidates | [H3](hazards.md) |
 | `no-computed-get-in-render` | error | A computed read with `get()` in render, which registers no subscription | [H2](hazards.md) |
+| `no-computed-in-render` | error | A `computed` or `keyedComputed` created while a component renders, so nothing is memoized and the component resubscribes on every render | [H38](hazards.md) |
+| `no-props-in-computed` | error | `this.props` or `this.state` in a computed body: not a dependency, so the value stays the one for the old prop | [H39](hazards.md) |
 | `no-direct-data-write` | warn | A store writing to `this.data`, which records no path and invalidates everything | [H7](hazards.md) |
 | `no-duplicate-effect-name` | error | Two effects under one name (`this.useEffect` or `this.useStoreEffect`, which share one record), where the second overwrites the first one's cleanup | [H15](hazards.md) |
 | `no-escaping-tracked-data` | warn | Tracked data stored on the component or captured by a function that runs after the render | [H5](hazards.md) |

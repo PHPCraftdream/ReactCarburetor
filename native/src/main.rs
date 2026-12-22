@@ -37,7 +37,7 @@ const EXIT_BROKEN: u8 = 2;
 
 /// Bump this whenever the contract between the JS bridge and this binary changes: CLI flags,
 /// accepted config keys/shape, or rule ids.
-const PROTOCOL: u32 = 3;
+const PROTOCOL: u32 = 4;
 
 pub const USAGE: &str = "\
 carburetor-lint [options] [paths...]
@@ -503,7 +503,7 @@ mod tests {
         let line = version_line();
 
         assert!(line.starts_with("carburetor-lint "), "got {line:?}");
-        assert!(line.contains(" protocol 3"), "got {line:?}");
+        assert!(line.contains(" protocol 4"), "got {line:?}");
         assert!(!line.ends_with('\n'));
 
         let fields: Vec<&str> = line.split_whitespace().collect();
@@ -515,7 +515,7 @@ mod tests {
 
     #[test]
     fn protocol_is_three_since_the_folder_and_tsdoc_spacing_rule_ids() {
-        assert_eq!(PROTOCOL, 3);
+        assert_eq!(PROTOCOL, 4);
     }
 
     #[test]

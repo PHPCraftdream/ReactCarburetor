@@ -32,7 +32,7 @@ type Check = fn(&Program<'_>, &Source<'_>, &support::bases::Bases) -> Vec<Diagno
 
 /// Every rule, by the id it reports under. Adding a rule is adding a row; the severity table in
 /// `config.rs` decides whether the row runs at all.
-const REGISTRY: [(&str, Check, bool); 45] = [
+const REGISTRY: [(&str, Check, bool); 47] = [
     (
         classes::require_function_class::RULE,
         classes::require_function_class::check,
@@ -106,6 +106,16 @@ const REGISTRY: [(&str, Check, bool); 45] = [
     (
         data::reads::no_computed_get_in_computed::RULE,
         data::reads::no_computed_get_in_computed::check,
+        true,
+    ),
+    (
+        data::derived::no_computed_in_render::RULE,
+        data::derived::no_computed_in_render::check,
+        true,
+    ),
+    (
+        data::derived::no_props_in_computed::RULE,
+        data::derived::no_props_in_computed::check,
         true,
     ),
     (
@@ -374,7 +384,9 @@ pub(super) fn rule_possible(rule: &str, text: &str, bases: &Bases) -> bool {
             any(component) && LIFECYCLE_MARKERS.iter().any(|marker| text.contains(marker))
         }
         lifecycle::require_bind_for_passed_method::RULE => any(component),
-        data::reads::no_computed_get_in_computed::RULE => {
+        data::reads::no_computed_get_in_computed::RULE
+        | data::derived::no_computed_in_render::RULE
+        | data::derived::no_props_in_computed::RULE => {
             text.contains("computed") || text.contains("keyedComputed")
         }
         data::reads::no_get_data_in_render::RULE => text.contains("getData"),

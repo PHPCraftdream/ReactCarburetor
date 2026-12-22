@@ -269,6 +269,8 @@ describe('lint plugin in the oxlint host', () => {
             'carburetor(no-get-data-in-render)',
             'carburetor(no-computed-get-in-render)',
             'carburetor(no-computed-get-in-computed)',
+            'carburetor(no-computed-in-render)',
+            'carburetor(no-props-in-computed)',
             'carburetor(no-use-carburetor-outside-render)',
             'carburetor(no-escaping-tracked-data)',
         ];

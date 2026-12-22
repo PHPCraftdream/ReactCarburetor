@@ -63,6 +63,8 @@ arbitrary inheritance chains. Custom component classes should directly inherit
 | H3 | `no-computed-get-in-computed` | reads | error | no |
 | H4 | `no-use-carburetor-outside-render` | reads | error | no |
 | H5 | `no-escaping-tracked-data` | reads | warn | no |
+| H38 | `no-computed-in-render` | reads | error | no |
+| H39 | `no-props-in-computed` | reads | error | no |
 | H28 | none — a development diagnostic, not a rule | reads | — | — |
 | H6 | `require-emit-after-draft-write` | writes | error | no |
 | H7 | `no-direct-data-write` | writes | warn | no |
@@ -104,14 +106,14 @@ All four syntactic forms of a change count wherever a rule looks for one: `x.y =
 `delete x.y`, and an in-place array method (`push`, `splice`, `sort`, …). A rule that handled only
 assignment would miss three quarters of the hazard.
 
-**31 catalogue rules are implemented**, covering H1–H23, H26 and H29–H37: reads (H1–H5), writes
+**33 catalogue rules are implemented**, covering H1–H23, H26 and H29–H39: reads (H1–H5, H38, H39), writes
 (H6–H11), lifecycle (H12, H13, H21, H22, H35), effects (H14–H16), boundaries (H17–H20, H36) and
 allocations (H29–H34), with H23 and H26 folded into shared rules. H24 and H25 are not implemented;
-H27 is not a rule. The plugin registry totals 57 rules: the 31 catalogue rules, `require-hoisted-constant`,
+H27 is not a rule. The plugin registry totals 59 rules: the 33 catalogue rules, `require-hoisted-constant`,
 `max-render-lines`, three `useStoreEffect` rules (`no-store-read-in-effect-deps`, `no-inline-store-effect`,
 `prefer-store-effect`), the `no-unrecognized-base` setup check, optional
 `no-react-hooks-in-components`, six house-style rules, two folder-size rules and eleven opt-in
-[functional-class rules](functional-classes.md); the native registries also total 57, 45 over
+[functional-class rules](functional-classes.md); the native registries also total 59, 47 over
 TypeScript, ten over stylesheets and two over folders.
 `no-module-level-store` and `one-export-per-file` remain off in recommended. Detection lives in
 `native/src/rules/`, tested there with oxc's parser.
@@ -219,7 +221,7 @@ export const total = computed(read => read(visibleCount) * 2);
 
 **Rule** `no-computed-get-in-computed` — **error**.
 
-**Detection.** Inside the callback passed to `computed(...)`: a zero-argument `.get()` call or any
+**Detection.** Inside the callback passed to `computed(...)` or `keyedComputed(...)`: a zero-argument `.get()` call or any
 `.getData()` call, on anything other than the callback's own reader parameter (whatever it is
 named). Nesting is handled by taking the innermost enclosing `computed(...)` call.
 
@@ -1415,3 +1417,84 @@ export const save = () => 2;
 **Detection.** Every kind of value export counts: each variable binding including every destructured name, function declarations with an overload set counted once per name, classes, enums, namespaces with runtime content, default exports, `export =`, and each specifier of a local `export {x}` statement. Type and interface exports, type-only export lists, `declare` ambience, `.d.ts` files and re-export barrels are not counted and stay unlimited.
 
 **Why.** One module equals one exported value keeps dependency graphs and import sites readable and makes dead-value elimination trivial. Barrels stay legal.
+
+### H38 — a computed created in render
+
+**Wrong**
+
+<!-- example:file examples/wrong/no-computed-in-render/Count.tsx#doc -->
+```tsx
+export class Count extends AntiHookComponent {
+    render() {
+        const count = computed((read) => Object.keys(read(todos).items).length);
+
+        return <b>{this.useComputed(count)}</b>;
+    }
+}
+```
+
+**Why it is silent.** The output is right. A computed keeps its memoized value inside itself, so one
+created in render starts empty every time: the body runs on every render, and the component drops its
+subscription to the previous value and files a new one.
+
+**Right**
+
+<!-- example:file examples/hazards/reads/H38/Count.tsx#doc -->
+```tsx
+const count = computed((read) => Object.keys(read(todos).items).length);
+
+export class Count extends AntiHookComponent {
+    render() {
+        return <b>{this.useComputed(count)}</b>;
+    }
+}
+```
+
+**Rule** `no-computed-in-render` — **error**.
+
+**Detection.** A `computed(...)` or `keyedComputed(...)` call that runs while a component renders: in the
+`render` of a component class, in a function component, or in a synchronous callback such as `map` inside
+either. A callback that runs later is not render code, so `useMemo(() => computed(...), [])` is not reported.
+
+**False positives.** Low: a function of another library that is also called `computed`.
+
+### H39 — props or state read in a computed body
+
+**Wrong**
+
+<!-- example:file examples/wrong/no-props-in-computed/Title.tsx#doc -->
+```tsx
+export class Title extends AntiHookComponent<{id: string}> {
+    private readonly title = computed((read) => read(todos).items[this.props.id].title);
+
+    render() {
+        return <b>{this.useComputed(this.title)}</b>;
+    }
+}
+```
+
+**Why it is silent.** A computed depends on what its body reads through `read`, and `this.props` is not a
+store. The first render is right. When `id` changes, nothing invalidates the value, and the component goes on
+showing the title of the previous todo.
+
+**Right**
+
+<!-- example:file examples/hazards/reads/H39/Title.tsx#doc -->
+```tsx
+const title = keyedComputed((read, id: string) => read(todos).items[id].title);
+
+export class Title extends AntiHookComponent<{id: string}> {
+    render() {
+        return <b>{this.useComputed(title(this.props.id))}</b>;
+    }
+}
+```
+
+For a value one component uses, `connectSelection` also works: its selector runs on every render.
+
+**Rule** `no-props-in-computed` — **error**.
+
+**Detection.** The first `this.props` or `this.state` in the body of a `computed(...)` or
+`keyedComputed(...)` call inside a component class. A computed created in render is reported by H38 instead.
+
+**False positives.** A prop that never changes during the life of the component.

@@ -6,6 +6,8 @@
     "carburetor/no-capturing-hook-selector": "warn",
     "carburetor/no-computed-get-in-computed": "error",
     "carburetor/no-computed-get-in-render": "error",
+    "carburetor/no-computed-in-render": "error",
+    "carburetor/no-props-in-computed": "error",
     "carburetor/no-closure-in-update": "warn",
     "carburetor/require-hoisted-constant": "warn",
     "carburetor/no-direct-data-write": "warn",

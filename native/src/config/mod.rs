@@ -82,6 +82,8 @@ pub const DEFAULT_SEVERITIES: &[(&str, Severity)] = &[
     ("no-capturing-hook-selector", Severity::Warn),
     ("no-computed-get-in-computed", Severity::Error),
     ("no-computed-get-in-render", Severity::Error),
+    ("no-computed-in-render", Severity::Error),
+    ("no-props-in-computed", Severity::Error),
     ("no-direct-data-write", Severity::Warn),
     ("no-duplicate-effect-name", Severity::Error),
     ("no-escaping-tracked-data", Severity::Warn),

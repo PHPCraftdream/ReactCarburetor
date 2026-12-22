@@ -19,6 +19,8 @@ export const RECOMMENDED: Readonly<Record<string, 'error' | 'warn' | 'off'>> = {
     'carburetor/require-hoisted-constant': 'warn',
     'carburetor/no-computed-get-in-computed': 'error',
     'carburetor/no-computed-get-in-render': 'error',
+    'carburetor/no-computed-in-render': 'error',
+    'carburetor/no-props-in-computed': 'error',
     'carburetor/no-capturing-hook-selector': 'warn',
     'carburetor/no-direct-data-write': 'warn',
     'carburetor/no-duplicate-effect-name': 'error',

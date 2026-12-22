@@ -69,7 +69,7 @@ persistence, history, test helpers). The optional hooks bridge lives in `lib/src
 
 ## Documentation examples and native lint rules
 
-The registry contains 27 rules: 26 catalogue rules plus the optional `no-react-hooks-in-components` policy. `no-module-level-store` is off in recommended. `require-module-function` accepts `scope: "all"` (default) or `"classes"`; H31 covers inline synchronous array callbacks in render, and H32 flags capturing `this.update` callbacks in recognized store classes. Positive documentation examples should use module-level callbacks when they need no surrounding state, bound methods when they need `this`, and direct draft writes plus `emitUpdate()` instead of capturing update callbacks.
+The registry and its counts are in [docs/rules.md](docs/rules.md). `no-module-level-store` is off in recommended. `require-module-function` accepts `scope: "all"` (default) or `"classes"`; H31 covers inline synchronous array callbacks in render, and H32 flags capturing `this.update` callbacks in recognized store classes. Positive documentation examples should use module-level callbacks when they need no surrounding state, bound methods when they need `this`, and direct draft writes plus `emitUpdate()` instead of capturing update callbacks.
 
 ## The lint plugins
 

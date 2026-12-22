@@ -13,6 +13,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   fresh Success. A request in flight for the entry is cancelled and its awaiters resolve.
 - `keyedComputed((read, key) => ...)` returns one shared `Computed` per string or number key. A key nobody uses is
   collected. `carburetor/no-computed-get-in-computed` checks its body too.
+- `carburetor/no-computed-in-render` (`error` in the recommended preset): a `computed` or `keyedComputed` created while
+  a component renders is a new value every time, so nothing is memoized and the component resubscribes.
+- `carburetor/no-props-in-computed` (`error` in the recommended preset): `this.props` or `this.state` in a computed body
+  is not a dependency, so the value stays the one for the old prop.
 
 ### Changed
 
@@ -21,6 +25,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   kept the socket until unmount after `open` turned false, and did not reopen it afterwards. A `useEffects` that
   returns early now ends the effects below the `return`. An effect declared outside `useEffects` still lives until
   unmount, and a pass that throws ends nothing.
+- The bridge/binary protocol is 4, because the two rules above add rule ids to the contract: update
+  `@react-carburetor/core` and `@react-carburetor/lint` together.
 - The README keeps installation and the core ideas; its reference part moved to `docs/guide/`.
 
 ## [0.4.0] - 2026-12-07
