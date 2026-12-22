@@ -10,6 +10,11 @@ describe('findBroadSuppressions', () => {
         'call(); // eslint-disable-line no-console -- The one place that prints.',
         '/* oxlint-disable-next-line react/refs -- Not a UI ref. */',
         'const name = "oxlint-disable";',
+        "const example = '// oxlint-disable';",
+        'const example = "/* carburetor-disable-next-line */";',
+        'const example = `// eslint-disable-line`; // the bare form',
+        "const quoted = 'it\\'s // oxlint-disable';",
+        "// oxlint-disable-next-line react/refs -- 'Quoted' and \"quoted\" words.",
         '// see carburetor-disable in the docs',
         '// oxlint-disabled is not a directive',
         '// oxlint-enable react/refs',
@@ -26,6 +31,9 @@ describe('findBroadSuppressions', () => {
         ['// oxlint-disable-next-line react/refs', 'gives no reason'],
         ['// oxlint-disable-next-line react/refs --', 'gives no reason'],
         ['/* oxlint-disable-next-line react/refs -- */', 'gives no reason'],
+        ["const text = 'a'; // oxlint-disable-line", 'silences every rule'],
+        ['/* note */ /* oxlint-disable */', 'covers the whole file'],
+        [' * oxlint-disable', 'covers the whole file'],
     ])('reports %s', (source, problem) => {
         expect(problemsOf(source)).toEqual([expect.stringContaining(problem)]);
     });
