@@ -134,6 +134,14 @@ describe('keyedComputed', () => {
             collect(registered[1]);
             expect(removed).toHaveBeenCalledWith('a');
             expect(kind('a')).not.toBe(second);
+
+            // A stream of one-time keys leaves nothing behind once all of them are collected.
+            registered.length = 0;
+            for (let i = 0; i < 500; i++) kind('row' + i);
+            removed.mockClear();
+            registered.forEach(held => collect(held));
+            expect(removed.mock.calls.map(([key]) => key)).toEqual(Array.from({length: 500}, (_, i) => 'row' + i));
+            expect(removed.mock.results.every(({value}) => value === true)).toBe(true);
         } finally {
             globalThis.FinalizationRegistry = original;
             removed.mockRestore();

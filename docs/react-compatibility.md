@@ -25,10 +25,10 @@ entirely the consumer's job.
 ## Runtime requirements
 
 The package declares Node.js `>=24.0.0`. CI installs the packed package on Node 24.0.0, on the newest
-24 and on the newest Node release. The cache uses `WeakRef`; browser runtimes need support
-for it (Chrome 84+, Firefox 79+, Safari 14.1+). Async resources and store lifecycle signals also
-require a global `AbortController`, available in Node and supported browsers. Neither API is
-polyfilled. An embedded runtime must provide a compatible `AbortController` before using resource
+24 and on the newest Node release. The cache uses `WeakRef`, and `keyedComputed` also uses
+`FinalizationRegistry`; browser runtimes need support for both (Chrome 84+, Firefox 79+, Safari 14.1+).
+Async resources and store lifecycle signals also require a global `AbortController`, available in Node and
+supported browsers. None of these APIs is polyfilled. An embedded runtime must provide a compatible `AbortController` before using resource
 loading or store lifecycle signals; the library has no fallback. A signal passed to `fetch` must
 also be accepted by that runtime's implementation. Native linter packages are published for Windows x64/arm64,
 macOS x64/arm64, and Linux x64/arm64 on glibc and musl; these are not JavaScript runtime

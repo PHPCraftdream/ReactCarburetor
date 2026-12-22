@@ -1,4 +1,5 @@
 import {EResourceStatus, ResourceCache} from '@/Carburetor';
+import {R} from '@/Carburetor/Store/Diagnostics/Internal/ResourceSymbols';
 
 interface IUser {
     id: string;
@@ -126,13 +127,13 @@ describe('ResourceCache.setAnswer', () => {
         const {cache} = makeCache();
         const seen: unknown[] = [];
 
-        cache.setAnswer(['a'], previous => {
+        cache.updateAnswer(['a'], previous => {
             seen.push(previous);
 
             return ann;
         });
         cache.invalidate('a');
-        cache.setAnswer(['a'], previous => {
+        cache.updateAnswer(['a'], previous => {
             seen.push(previous);
 
             return previous && {...previous, name: 'Anna'};
@@ -146,12 +147,12 @@ describe('ResourceCache.setAnswer', () => {
         const {cache, pending} = makeCache();
         let publications = 0;
 
-        cache.setAnswer(['a'], () => undefined);
+        cache.updateAnswer(['a'], () => undefined);
         expect(Object.keys(cache.getData().entries)).toHaveLength(0);
 
         const loading = cache.load('a');
         cache.subscribe(() => { publications++; });
-        cache.setAnswer(['a'], previous => previous && {...previous, name: 'Anna'});
+        cache.updateAnswer(['a'], previous => previous && {...previous, name: 'Anna'});
 
         expect(publications).toEqual(0);
         expect(pending[0].signal.aborted).toBe(false);
@@ -164,7 +165,7 @@ describe('ResourceCache.setAnswer', () => {
         const cache = new ResourceCache<IUser[], [string]>(() => new Promise<IUser[]>(() => undefined));
 
         cache.setAnswer(['all'], [ann, {id: 'b', name: 'Ben'}]);
-        cache.setAnswer(['all'], list => list?.map(user => user.id === 'b' ? {...user, name: 'Bill'} : user));
+        cache.updateAnswer(['all'], list => list?.map(user => user.id === 'b' ? {...user, name: 'Bill'} : user));
 
         expect(cache.getEntry('all').data?.map(user => user.name)).toEqual(['Ann', 'Bill']);
     });
@@ -173,10 +174,10 @@ describe('ResourceCache.setAnswer', () => {
         const {cache} = makeCache();
 
         cache.setAnswer(['a'], ann);
-        expect(() => cache.setAnswer(['a'], () => { throw new Error('no answer'); })).toThrow('no answer');
+        expect(() => cache.updateAnswer(['a'], () => { throw new Error('no answer'); })).toThrow('no answer');
         expect(cache.getEntry('a').data).toEqual(ann);
 
-        expect(() => cache.setAnswer(['a'], () => {
+        expect(() => cache.updateAnswer(['a'], () => {
             cache.dispose();
 
             return bob;
@@ -184,13 +185,52 @@ describe('ResourceCache.setAnswer', () => {
         expect(cache.getEntry('a').data).toEqual(ann);
     });
 
+    test('a function that disposes the cache and returns undefined is not a silent success', () => {
+        const {cache} = makeCache();
+
+        expect(() => cache.updateAnswer(['a'], () => {
+            cache.dispose();
+
+            return undefined;
+        })).toThrow('store has been disposed');
+        expect(() => cache.updateAnswer(['a'], () => ann)).toThrow('store has been disposed');
+    });
+
     test('counts towards maxEntries', () => {
         const {cache} = makeCache({maxEntries: 2});
 
         for (const id of ['a', 'b', 'c']) cache.setAnswer([id], {id, name: id});
 
-        expect(Object.keys(cache.getData().entries)).toHaveLength(2);
+        expect(Object.keys(cache.getData().entries)).toEqual(['"b"', '"c"']);
         expect(cache.getEntry('c').isSuccess).toBe(true);
+    });
+
+    test.each(['setAnswer', 'updateAnswer'] as const)('%s makes its entry the most recently used one', method => {
+        const {cache} = makeCache({maxEntries: 2});
+
+        cache.setAnswer(['a'], ann);
+        cache.setAnswer(['b'], {id: 'b', name: 'Ben'});
+        if (method === 'setAnswer') cache.setAnswer(['a'], bob);
+        else cache.updateAnswer(['a'], () => bob);
+        cache.setAnswer(['c'], {id: 'c', name: 'Cid'});
+
+        expect(Object.keys(cache.getData().entries).sort()).toEqual(['"a"', '"c"']);
+        expect(cache.getEntry('a').data).toEqual(bob);
+    });
+
+    test('stores a function as the answer, and updateAnswer replaces it', () => {
+        type TFormat = (value: number) => string;
+        const plain: TFormat = rstest.fn((value: number) => String(value));
+        const fixed: TFormat = value => value.toFixed(2);
+        const cache = new ResourceCache<TFormat, [string]>(() => new Promise<TFormat>(() => undefined));
+
+        cache.setAnswer(['price'], plain);
+        expect(plain).not.toHaveBeenCalled();
+        expect(cache.suspend('price')).toBe(plain);
+
+        cache.updateAnswer(['price'], previous => previous === plain ? fixed : undefined);
+        expect(cache.suspend('price')).toBe(fixed);
+        expect(plain).not.toHaveBeenCalled();
     });
 
     test('throws on a disposed cache', () => {
@@ -243,5 +283,17 @@ describe('ResourceCache.setAnswer', () => {
 
         expect(() => cache.setAnswer(['a'], ann)).toThrow('store has been disposed');
         expect(Object.keys(cache.getData().entries)).toHaveLength(0);
+    });
+
+    test('updateAnswer does not ask for an answer once the key function disposed the cache', () => {
+        const cache: ResourceCache<IUser, [string]> = new ResourceCache<IUser, [string]>(
+            () => Promise.resolve(ann),
+            {key: (id: string) => { cache.dispose(); return id; }}
+        );
+        const update = rstest.fn(() => ann);
+
+        expect(() => cache.updateAnswer(['a'], update)).toThrow('store has been disposed');
+        expect(update).not.toHaveBeenCalled();
+        expect(cache[R.eviction].lastUsed.size).toBe(0);
     });
 });

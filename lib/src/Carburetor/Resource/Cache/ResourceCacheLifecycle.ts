@@ -91,28 +91,42 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
      * is over. A request in flight for the key was started before this answer, so it is cancelled,
      * its late result is ignored, and its awaiters resolve.
      *
-     * Given a function, the answer is what it returns for the current one, `undefined` when the
-     * entry has none. Returning `undefined` leaves the entry and its request alone.
+     * @param args - loader arguments identifying the entry, as an array.
+     * @param data - the answer, stored as is, a function included.
+     */
+    public setAnswer(args: TArgs, data: T): void {
+        if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
+        const key = this[R.keyOf](args);
+        // The key function is the caller's code and may dispose the cache.
+        if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
+        this[R.installAnswer](key, data);
+    }
+
+    /** Build the next answer from the current one and install it as `setAnswer` does.
      *
      * @param args - loader arguments identifying the entry, as an array.
-     * @param answer - the answer, stored as is, or a function building it from the current answer.
+     * @param update - gets the current answer, `undefined` when the entry has none, and returns the
+     * next one; `undefined` leaves the entry and its request alone.
      */
-    public setAnswer(
-        args: TArgs, answer: T | ((previous: TReadonly<T> | undefined) => T | TReadonly<T> | undefined)
+    public updateAnswer(
+        args: TArgs, update: (previous: TReadonly<T> | undefined) => T | TReadonly<T> | undefined
     ): void {
         if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
         const key = this[R.keyOf](args);
-        let data = answer as T;
-        if (typeof answer === 'function') {
-            const build = answer as (previous: T | undefined) => T | undefined;
-            const built = build(this.data.entries[key]?.data);
-            if (built === undefined) return;
-            data = built;
-        }
-        this[R.touch](key);
-        // The key function and the answer's are the caller's code and may dispose the cache.
+        // The key function and the update are the caller's code: either may dispose the cache.
         if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
+        const data = update(this.data.entries[key]?.data as TReadonly<T> | undefined);
+        if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
+        if (data !== undefined) this[R.installAnswer](key, data as T);
+    }
 
+    /** Publish one answer as a fresh Success and end the request it supersedes.
+     *
+     * @param key - encoded cache key.
+     * @param data - the answer.
+     */
+    private [R.installAnswer](key: string, data: T): void {
+        this[R.touch](key);
         const entry = this.data.entries[key];
         const prepared = prepareCacheRequest(this.data, key, entry);
         const next: IResourceEntry<T> = {...getInitialCacheEntry<T>(), data, updatedAt: storeLifecycle.now(this)};

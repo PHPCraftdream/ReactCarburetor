@@ -13,8 +13,9 @@ import {Computed} from "../Computed";
  * }
  * ```
  *
- * A key costs nothing once nobody uses it: values are held weakly here and strongly by whoever
- * subscribes to them, so there is no cache to size or to clear.
+ * There is no cache to size or to clear: values are held weakly here and strongly by whoever
+ * subscribes to them. Once nobody does, the garbage collector takes the value, and its key with a
+ * small record goes some time later, when the runtime runs finalizers. Neither moment is guaranteed.
  *
  * @param body - runs against a tracking reader and the key; everything it reads becomes a dependency
  * @param options - `equals` judges two results of one key by content instead of by reference

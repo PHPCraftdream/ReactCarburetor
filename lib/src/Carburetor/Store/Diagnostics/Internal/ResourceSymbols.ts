@@ -28,6 +28,8 @@ export class R {
     public static readonly getEntryByKey = Symbol("resource.getEntryByKey");
     /** Internal hasRequest slot. */
     public static readonly hasRequest = Symbol("resource.hasRequest");
+    /** Internal installAnswer slot. */
+    public static readonly installAnswer = Symbol("resource.installAnswer");
     /** Internal installState slot. */
     public static readonly installState = Symbol("resource.installState");
     /** Internal invalidateKeys slot. */

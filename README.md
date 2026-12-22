@@ -79,8 +79,8 @@ It installs the one compiled binary that matches your machine; see
 ### Requirements
 
 Node.js 24 or newer is required (the package engines floor; CI installs the packed package on 24.0.0,
-on the newest 24 and on the newest Node release, as CommonJS and as ESM). `WeakRef` is required in the
-browser: Chrome 84+, Firefox 79+, or Safari 14.1+. Neither `WeakRef` nor `AbortController` is
+on the newest 24 and on the newest Node release, as CommonJS and as ESM). `WeakRef` and `FinalizationRegistry` are required in
+the browser: Chrome 84+, Firefox 79+, or Safari 14.1+. Neither they nor `AbortController` are
 polyfilled by the library.
 
 `@types/react` is an optional peer, `^18.0.0 || ^19.0.0`: a TypeScript project sees a warning

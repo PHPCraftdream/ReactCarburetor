@@ -344,6 +344,7 @@ Invalidating is not forgetting: the data remains readable while the refetch is s
 
 When the server answers a save with the new value, there is nothing to refetch: `setAnswer(args, data)`
 installs it as a fresh answer and cancels a load for the same entry that is still in flight.
+`updateAnswer(args, previous => next)` builds the answer from the current one.
 
 <!-- example:file examples/api/resources/resource-cache/set-answer.ts -->
 ```ts
@@ -355,15 +356,20 @@ interface Profile {
 }
 
 declare function fetchProfile(id: string): Promise<Profile>;
+declare function fetchTeam(): Promise<Profile[]>;
 declare function saveProfile(id: string, name: string): Promise<Profile>;
 
 export const profiles = new ResourceCache<Profile, [string]>((id: string) => fetchProfile(id));
+
+export const team = new ResourceCache<Profile[], []>(() => fetchTeam());
 
 export const renameProfile = async (id: string, name: string): Promise<void> => {
     const saved = await saveProfile(id, name);
 
     // Readers of the entry show the saved profile at once; no second request is made.
     profiles.setAnswer([id], saved);
+    // A list that holds the profile gets the new row. With no list loaded yet, nothing changes.
+    team.updateAnswer([], list => list?.map(profile => profile.id === id ? saved : profile));
 };
 ```
 
