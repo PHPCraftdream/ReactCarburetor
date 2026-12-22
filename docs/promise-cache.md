@@ -123,8 +123,9 @@ still runs asynchronously; each `.then` creates an independent child promise, so
 rejects only that child. Pending joins, forced refreshes and actual loader failures retain their
 request-owned promises. The `load` and `refresh` promises resolve when the loader fails (a failure is state, not a rejection); such a promise rejects with an `AbortError` only when the request is superseded before its loader started.
 
-A request cancelled or superseded synchronously during its Pending publication, before its
-loader can run, rejects with `AbortError`. A replacement request keeps its own ownership.
+A request cancelled or superseded synchronously before its loader can run, during its Pending publication or
+by an `abort` listener of the request it replaces, rejects with `AbortError`. A replacement request keeps its own
+ownership, and what a listener wrote stands: the cache reads its state again after the listeners have run.
 
 The one-entry and all-entries variants are separate methods rather than one optional argument:
 arguments can be `void` — `load()` takes none then — so an argument-less `abort()` would be

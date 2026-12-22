@@ -68,6 +68,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The words of a reason after ` -- ` in a disable directive are no longer read as rule names: before, a rule
   mentioned there was silenced too. `carburetor-disable-line` and `oxlint-disable-line` are honoured by the
   native linter.
+- A listener of the cancelled request's `AbortSignal` may write to a `ResourceCache` during `refresh`. Before, the
+  refresh then marked the entry loading over an answer the listener had set, with no request behind it, threw on an
+  entry it had forgotten, and on a locked state could undo what it wrote to another key.
 
 ## [0.4.0] - 2026-12-07
 

@@ -112,3 +112,82 @@ describe('ResourceCache abortAll', () => {
         cache.unsubscribe(id);
     });
 });
+
+describe('ResourceCache refresh whose predecessor abort listener writes to the cache', () => {
+    const settled = (status: EResourceStatus) => ({status, refreshing: false});
+
+    /** A cache whose first request for `a` runs `react` when the refresh cancels it. */
+    const refreshOver = (react: (cache: TestCache<string, string>) => void) => {
+        const loader = makeLoader();
+        const cache = new TestCache<string, string>(loader.load, {ttl: Infinity});
+        const first = cache.load('a');
+
+        loader.pending[0].signal.addEventListener('abort', () => react(cache));
+
+        return {cache, loader, first, second: cache.refresh('a')};
+    };
+
+    /** A request superseded before its loader started rejects, and so does the handle that followed it. */
+    const expectSuperseded = async (first: Promise<void>, second: Promise<void>): Promise<void> => {
+        await expect(second).rejects.toMatchObject({name: 'AbortError'});
+        await expect(first).rejects.toMatchObject({name: 'AbortError'});
+    };
+
+    test('an answer it sets stays, and no loading status follows it', async () => {
+        const {cache, loader, first, second} = refreshOver(target => target.setAnswer(['a'], 'saved'));
+
+        await expectSuperseded(first, second);
+        expect(cache.getEntry('a')).toMatchObject({...settled(EResourceStatus.Success), data: 'saved'});
+        await cache.load('a');
+        expect(loader.pending).toHaveLength(1);
+    });
+
+    test('an entry it forgets stays forgotten', async () => {
+        const {cache, loader, first, second} = refreshOver(target => target.forget('a'));
+
+        await expectSuperseded(first, second);
+        expect(Object.keys(cache.getData().entries)).toEqual([]);
+        expect(loader.pending).toHaveLength(1);
+    });
+
+    test('a cancellation it asks for leaves the entry idle', async () => {
+        const {cache, loader, first, second} = refreshOver(target => target.abort('a'));
+
+        await expectSuperseded(first, second);
+        expect(cache.getEntry('a')).toMatchObject(settled(EResourceStatus.Idle));
+        expect(loader.pending).toHaveLength(1);
+    });
+
+    test('a refresh it starts is the only one that owns the entry', async () => {
+        let third: Promise<void> | undefined;
+        const {cache, loader, first, second} = refreshOver(target => { third = target.refresh('a'); });
+
+        expect(loader.pending).toHaveLength(2);
+        expect(loader.pending[1].signal.aborted).toBe(false);
+        loader.pending[1].resolve('third');
+        await Promise.all([first, second, third]);
+        expect(cache.getEntry('a')).toMatchObject({...settled(EResourceStatus.Success), data: 'third'});
+    });
+
+    test('a neighbour it writes survives the copy of a locked state', async () => {
+        const loader = makeLoader();
+        const cache = new TestCache<string, string>(loader.load, {ttl: Infinity});
+
+        cache.setAnswer(['b'], 'old');
+        const first = cache.load('a');
+        const {entries} = cache.snapshot();
+
+        Object.values(entries).forEach(entry => Object.freeze(entry));
+        cache.setData({entries: Object.freeze(entries) as typeof entries});
+        loader.pending[0].signal.addEventListener('abort', () => cache.setAnswer(['b'], 'fresh'));
+
+        const second = cache.refresh('a');
+
+        expect(cache.getEntry('b').data).toBe('fresh');
+        expect(cache.getEntry('a').status).toBe(EResourceStatus.Pending);
+        loader.pending[1].resolve('refreshed');
+        await Promise.all([first, second]);
+        expect(cache.getEntry('a').data).toBe('refreshed');
+        expect(cache.getEntry('b').data).toBe('fresh');
+    });
+});

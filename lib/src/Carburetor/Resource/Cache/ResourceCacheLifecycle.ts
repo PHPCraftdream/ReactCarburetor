@@ -214,12 +214,9 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
         if (known && !force) return known.promise;
         const superseded = known;
 
-        const entry = this.data.entries[key];
-        const prepared = prepareCacheRequest(this.data, key, entry);
-        const prior = this.data;
-        const priorStatus = entry?.status;
-        const priorError = entry?.error;
-        const priorRefreshing = entry?.refreshing;
+        let entry = this.data.entries[key];
+        // Prepared before the previous request is cancelled: a state that cannot be copied leaves it running.
+        let prepared = prepareCacheRequest(this.data, key, entry);
         const runtime = this[R.runtimeFor](key, true) as ICacheRuntime<T>;
         const controller = new AbortController();
         let resolveRequest: (value: void | PromiseLike<void>) => void = noop;
@@ -248,6 +245,30 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
             rejectRequest(new Error('Carburetor: store has been disposed'));
             return promise;
         }
+        // An abort listener may have taken the key over: answered, forgot, aborted or restarted it. What it
+        // did stands, and this request is superseded before its loader started.
+        if (!this[R.isCurrent](key, request)) {
+            if (superseded) this[R.adopt](superseded, promise);
+            rejectRequest(createCacheSupersededError(this, promise));
+            return promise;
+        }
+        // The listeners may still have written to the cache, this entry or another: what was read and copied
+        // before they ran is stale.
+        if (superseded) {
+            try {
+                entry = this.data.entries[key];
+                prepared = prepareCacheRequest(this.data, key, entry);
+            } catch (error: unknown) {
+                void promise.catch(noop);
+                rejectRequest(error);
+                this[R.abortKey](key);
+                throw error;
+            }
+        }
+        const prior = this.data;
+        const priorStatus = entry?.status;
+        const priorError = entry?.error;
+        const priorRefreshing = entry?.refreshing;
         try {
             this[R.markLoading](key, deferNotification, entry, prepared, request);
             if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
