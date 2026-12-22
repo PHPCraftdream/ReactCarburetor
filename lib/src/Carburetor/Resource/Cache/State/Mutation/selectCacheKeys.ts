@@ -23,17 +23,32 @@ const decodeCacheKey = (key: string): unknown => {
  * The keys of the entries a caller's condition picks.
  *
  * The condition is asked about every entry before anything is written, so one that throws changes
- * nothing.
+ * nothing. It is the caller's code and may write to the cache: a picked entry that it removed or
+ * replaced afterwards is left out, the one now under that key was never picked.
  *
- * @param data - the cache state.
+ * @param data - reads the current cache state.
  * @param match - decides by the entry's key value and the entry itself.
  */
 export const selectCacheKeys = <T>(
-    data: IResourceCacheData<T>, match: (key: unknown, entry: TReadonly<IResourceEntry<T>>) => boolean
+    data: () => IResourceCacheData<T>, match: (key: unknown, entry: TReadonly<IResourceEntry<T>>) => boolean
 ): string[] => {
-    const {entries} = data;
+    const {entries} = data();
+    const keys = Object.keys(entries);
+    const picked = keys.map(key => {
+        const entry = entries[key];
 
-    return Object.keys(entries)
-        .filter(key => entries[key] !== undefined
-            && match(decodeCacheKey(key), entries[key] as TReadonly<IResourceEntry<T>>));
+        return entry !== undefined && match(decodeCacheKey(key), entry as TReadonly<IResourceEntry<T>>)
+            ? entry
+            : undefined;
+    });
+    const current = data().entries;
+    let count = 0;
+
+    for (let index = 0; index < keys.length; index++) {
+        if (picked[index] !== undefined && current[keys[index]] === picked[index]) keys[count++] = keys[index];
+    }
+
+    keys.length = count;
+
+    return keys;
 };

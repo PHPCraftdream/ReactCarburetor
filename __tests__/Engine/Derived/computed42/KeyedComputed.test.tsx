@@ -43,6 +43,14 @@ describe('keyedComputed', () => {
         expect([kind(1).get(), kind('1').get()]).toEqual(['number', 'string']);
     });
 
+    test.each([[0, -0], [-0, 0]])('treats %o and %o as one key, whichever asks first', (first, second) => {
+        const reciprocal = keyedComputed((_read, key: number) => 1 / key);
+
+        expect(reciprocal(first).get()).toEqual(Infinity);
+        expect(reciprocal(second)).toBe(reciprocal(first));
+        expect(reciprocal(NaN)).toBe(reciprocal(NaN));
+    });
+
     test('a write wakes only the readers of its key, and a changed prop follows the new key', () => {
         const rows = makeRows();
         const title = keyedComputed((read, id: string) => read(rows).items[id].title);

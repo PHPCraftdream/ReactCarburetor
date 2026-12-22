@@ -17,6 +17,8 @@ import {Computed} from "../Computed";
  * subscribes to them. Once nobody does, the garbage collector takes the value, and its key with a
  * small record goes some time later, when the runtime runs finalizers. Neither moment is guaranteed.
  *
+ * Keys are compared as `Map` keys are, so `0` and `-0` are one key, which the body receives as `0`.
+ *
  * @param body - runs against a tracking reader and the key; everything it reads becomes a dependency
  * @param options - `equals` judges two results of one key by content instead of by reference
  */
@@ -37,7 +39,9 @@ export const keyedComputed = <K extends string | number, R>(
             return known;
         }
 
-        const value = new Computed<R>(read => body(read, key), options);
+        // A Map keeps -0 as 0; the body gets the same, whichever of the two asked first.
+        const kept = (key === 0 ? 0 : key) as K;
+        const value = new Computed<R>(read => body(read, kept), options);
         const ref = new WeakRef(value);
 
         values.set(key, ref);

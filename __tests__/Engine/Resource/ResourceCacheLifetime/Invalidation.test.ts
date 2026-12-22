@@ -229,6 +229,75 @@ describe('ResourceCache.invalidateWhere', () => {
         expect(cache.getEntry('b').stale).toBe(true);
     });
 
+    test('an entry the condition replaces after picking it keeps its new answer', () => {
+        const cache = new ResourceCache<string, [string]>(never, {ttl: 60_000});
+        let publications = 0;
+
+        cache.setAnswer(['a'], 'old');
+        cache.setAnswer(['b'], 'other');
+        cache.subscribe(() => { publications++; });
+
+        cache.invalidateWhere((key, entry) => {
+            if (key === 'b') cache.setAnswer(['a'], 'fresh');
+
+            return entry.data === 'old';
+        });
+
+        expect(cache.getEntry('a')).toMatchObject({data: 'fresh', stale: false});
+        expect(cache.getEntry('b').stale).toBe(false);
+        // The answer set by the condition, and nothing from the invalidation.
+        expect(publications).toEqual(1);
+    });
+
+    test('a replaced entry is skipped while the other picked ones are invalidated', () => {
+        const cache = new ResourceCache<string, [string]>(never, {ttl: 60_000});
+
+        cache.setAnswer(['a'], 'x');
+        cache.setAnswer(['b'], 'y');
+        cache.setAnswer(['c'], 'z');
+        cache.invalidateWhere(key => {
+            if (key === 'c') {
+                cache.forget('a');
+                cache.setAnswer(['a'], 'fresh');
+            }
+
+            return true;
+        });
+
+        expect(cache.getEntry('a').stale).toBe(false);
+        expect(cache.getEntry('b').stale).toBe(true);
+        expect(cache.getEntry('c').stale).toBe(true);
+    });
+
+    test('an entry replaced before it is asked about is judged by its new answer', () => {
+        const cache = new ResourceCache<string, [string]>(never, {ttl: 60_000});
+
+        cache.setAnswer(['a'], 'x');
+        cache.setAnswer(['b'], 'old');
+        cache.invalidateWhere((key, entry) => {
+            if (key === 'a') cache.setAnswer(['b'], 'new');
+
+            return entry.data === 'new';
+        });
+
+        expect(cache.getEntry('b').stale).toBe(true);
+    });
+
+    test('an entry the condition only marks loading stays picked', () => {
+        const cache = new ResourceCache<string, [string]>(never, {ttl: 60_000});
+
+        cache.setAnswer(['a'], 'x');
+        cache.setAnswer(['b'], 'y');
+        cache.invalidateWhere(key => {
+            if (key === 'b') void cache.refresh('a').catch(() => {});
+
+            return key === 'a';
+        });
+
+        expect(cache.getData().entries['"a"']).toMatchObject({refreshing: true, invalidated: true});
+        cache.abortAll();
+    });
+
     test('works on entries a snapshot brought, and on a hand-made key', () => {
         const source = new ResourceCache<string, [string, number]>(never, {ttl: 60_000});
         const target = new ResourceCache<string, [string, number]>(never, {ttl: 60_000});

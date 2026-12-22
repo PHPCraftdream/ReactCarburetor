@@ -13,13 +13,15 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   fresh Success. A request in flight for the entry is cancelled and its awaiters resolve.
   `ResourceCache.updateAnswer(args, previous => next)` builds the answer from the current one:
   `updateAnswer(['all'], list => list?.map(replaceSaved))`; returning `undefined` changes nothing.
-- `ResourceCache.invalidateWhere((key, entry) => boolean)` marks the matching entries stale in one publication.
+- `ResourceCache.invalidateWhere((key, entry) => boolean)` marks the matching entries stale in one publication. An
+  entry the condition itself removes or replaces after picking it is left alone.
 - `keyedComputed((read, key) => ...)` returns one shared `Computed` per string or number key. A key nobody uses is
-  left to the garbage collector. `carburetor/no-computed-get-in-computed` checks its body too.
+  left to the garbage collector; `0` and `-0` are one key. `carburetor/no-computed-get-in-computed` checks its body
+  too.
 - `carburetor/no-computed-in-render` (`error` in the recommended preset): a `computed` or `keyedComputed` created while
   a component renders is a new value every time, so nothing is memoized and the component resubscribes.
 - `carburetor/no-props-in-computed` (`error` in the recommended preset): `this.props` or `this.state` in a computed body
-  is not a dependency, so the value stays the one for the old prop.
+  is not a dependency, so the value stays the one for the old prop. `this['props']` and `const {props} = this` count.
 - `carburetor/prefer-function-component` (`warn` in the recommended preset): an `AntiHookComponent` whose only member is a
   `render` that displays `this.props` costs more than a function in `memo`: in a list of 2000 rows on 0.4.0, 1.6 times
   the mount time, 2.4 times the update time and 1 KB more memory per row.
@@ -55,6 +57,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   breaks the report about it. Thrown by an effect cleanup, it hid the failures after it and threw a `TypeError` into
   the update or unmount. In development builds a write whose subscriber, event listener or computed threw it failed the
   same way, and so did `persist()` on a failed restore. A `console.error` that throws is contained there too.
+- The linter follows an import alias, a namespace and a destructuring back to `computed`, `keyedComputed` and
+  `storeEffect`. Before, `computed as derive` or `Engine.computed` slipped past the rules about computed bodies, and
+  a renamed `storeEffect` past `require-subscription-disposal` and `prefer-store-effect`.
 
 ## [0.4.0] - 2026-12-07
 

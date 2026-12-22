@@ -329,12 +329,10 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
      * the loader's only argument, the array of its arguments, or `null` when it takes none.
      *
      * @param match - whether to invalidate the entry; asked about every entry before any changes.
+     * An entry the condition itself removes or replaces after picking it is left alone.
      */
     public invalidateWhere(match: (key: unknown, entry: TReadonly<IResourceEntry<T>>) => boolean): void {
-        const keys = selectCacheKeys(this.data, match);
-
-        // The condition is the caller's code and may have removed what it picked.
-        this[R.invalidateKeys](keys.filter(key => this.data.entries[key] !== undefined));
+        this[R.invalidateKeys](selectCacheKeys(() => this.data, match));
     }
 
     /** Preflight then mark the given entries stale in one publication.
