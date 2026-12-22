@@ -1,12 +1,7 @@
-/**
- * What one line is made of, as far as directives care: a string literal, or a comment. Whichever starts first
- * wins, so a directive quoted in a string is not one. A line inside a template literal is still read as code;
- * that errs towards a report. TypeScript 7 offers its scanner only under `typescript/unstable`.
- */
-const TOKEN = /(["'`])(?:\\.|(?!\1)[^\\])*\1|(\/\/.*|\/\*.*?(?:\*\/|$)|^\s*\*.*)/g;
+import {readComments} from './readComments.mjs';
 
-/** A comment that is a directive: its scope and everything after it. */
-const DIRECTIVE = /^\s*[/*]+\s*(?:oxlint|eslint|carburetor)-disable(-next-line|-line)?(?![\w-])(.*)$/;
+/** A comment line that is a directive: its scope and everything after it. */
+const DIRECTIVE = /^[\s/*]*(?:oxlint|eslint|carburetor)-disable(-next-line|-line)?(?![\w-])(.*)$/;
 
 const problemOf = (comment) => {
     const match = DIRECTIVE.exec(comment);
@@ -26,14 +21,26 @@ const problemOf = (comment) => {
 /**
  * Finds suppressions that hide more than one known, explained finding.
  *
- * A directive passes when it covers one line, names its rules and says why after ` -- `.
+ * A directive passes when it covers one line, names its rules and says why after ` -- `. One quoted in a
+ * string, a template literal or a regular expression is text, not a directive.
  *
  * @param source - text of one source file
  * @returns `{line, problem}` per offending directive, lines counted from 1
  */
-export const findBroadSuppressions = (source) => source.split(/\r?\n/).flatMap((text, index) =>
-    [...text.matchAll(TOKEN)].flatMap(([, , comment]) => {
-        const problem = comment === undefined ? undefined : problemOf(comment);
+export const findBroadSuppressions = (source) => {
+    // Most files switch nothing off; they need not be read token by token.
+    if (!source.includes('-disable')) return [];
 
-        return problem === undefined ? [] : [{line: index + 1, problem}];
-    }));
+    const {comments, unclosed} = readComments(source);
+    const found = comments.flatMap(({line, text}) => {
+        const problem = problemOf(text);
+
+        return problem === undefined ? [] : [{line, problem}];
+    });
+
+    if (unclosed !== undefined) {
+        found.push({line: unclosed, problem: 'opens a template literal that never closes; the rest was not read'});
+    }
+
+    return found;
+};
