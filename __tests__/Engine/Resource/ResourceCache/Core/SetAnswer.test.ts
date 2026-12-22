@@ -123,6 +123,46 @@ describe('ResourceCache.setAnswer', () => {
         expect(cache.getEntry('a').data).toEqual(bob);
     });
 
+    const locks: Array<[string, (value: object) => object]> = [
+        ['frozen', Object.freeze], ['sealed', Object.seal], ['non-extensible', Object.preventExtensions],
+    ];
+
+    /** A cache of two entries at most, holding one whose dictionary takes no new key. */
+    const lockedCache = (lock: (value: object) => object) => {
+        const made = makeCache({maxEntries: 2});
+
+        made.cache.setAnswer(['a'], ann);
+        const {entries} = made.cache.snapshot();
+        made.cache.setData({entries: lock(entries) as typeof entries});
+
+        return made;
+    };
+
+    test.each(locks)('adds a new answer to a %s dictionary and counts it once', (_name, lock) => {
+        const {cache} = lockedCache(lock);
+
+        cache.setAnswer(['b'], bob);
+        expect(cache.getEntry('b').data).toEqual(bob);
+        expect(cache[R.eviction].count).toBe(2);
+
+        cache.setAnswer(['c'], ann);
+        expect(Object.keys(cache.getData().entries)).toEqual(['"b"', '"c"']);
+        expect(cache[R.eviction].count).toBe(2);
+    });
+
+    test.each(locks)('loads a new key into a %s dictionary', async (_name, lock) => {
+        const {cache, pending} = lockedCache(lock);
+
+        const loading = cache.load('b');
+        expect(cache.getEntry('b').isPending).toBe(true);
+        pending[0].resolve(bob);
+        await loading;
+
+        expect(cache.getEntry('b').data).toEqual(bob);
+        expect(cache.getEntry('a').data).toEqual(ann);
+        expect(cache[R.eviction].count).toBe(2);
+    });
+
     test('a function builds the answer from the current one', () => {
         const {cache} = makeCache();
         const seen: unknown[] = [];

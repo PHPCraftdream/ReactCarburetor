@@ -146,9 +146,10 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
                 prepared.entries[key] = next;
                 this[R.installState](prepared, {origin: 'operational', owner: {}, representation: 'owned-operational'});
             } else {
-                if (!entry) this[R.eviction].create();
                 try {
                     this.draft.entries[key] = next;
+                    // Counted once it is there: a write that fails adds nothing.
+                    if (!entry) this[R.eviction].create();
                 } finally {
                     this.emitUpdate();
                 }
