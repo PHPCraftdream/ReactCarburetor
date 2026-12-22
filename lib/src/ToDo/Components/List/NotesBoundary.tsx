@@ -1,6 +1,6 @@
 import * as React from "react";
 import {bind} from "../../../Carburetor/index";
-import {describeError} from "../../API/describeError";
+import {describeFailure} from "../../../Carburetor/Store/Diagnostics/Failures/describeFailure";
 
 interface INotesBoundaryProps {
     onRetry: () => void;
@@ -15,7 +15,7 @@ interface INotesBoundaryState {
 export class NotesBoundary extends React.Component<INotesBoundaryProps, INotesBoundaryState> {
     /** The failure's words; React calls this for an error thrown below. */
     public static getDerivedStateFromError(error: unknown): INotesBoundaryState {
-        return {message: describeError(error)};
+        return {message: describeFailure(error)};
     }
 
     /** Nothing has failed yet. */

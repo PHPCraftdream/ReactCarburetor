@@ -6,16 +6,36 @@ import {hydrateTodoPage} from "@/ToDo/Scope/Ssr/hydrateTodoPage";
 import {renderTodoPage} from "@/ToDo/Scope/Ssr/renderTodoPage";
 import {allByTestId, click, textOf, titles} from './support';
 
+/**
+ * The page rendered as a server would, inside jsdom. The hooks interop picks its commit effect by
+ * whether `window` exists, so here React 18 warns about a layout effect no real server would run.
+ */
+const renderOnServer = async () => {
+    const original = console.error;
+    const logged: string[] = [];
+
+    console.error = (message: unknown) => {
+        logged.push(String(message));
+    };
+
+    try {
+        return await renderTodoPage(new MockToDoClientAPI());
+    } finally {
+        console.error = original;
+        expect(logged.filter((message) => !message.includes('useLayoutEffect does nothing'))).toEqual([]);
+    }
+};
+
 describe('demo cases: server rendering', () => {
     test('the payload carries the list, the filter and the status line alone', async () => {
-        const {markup, payload} = await renderTodoPage(new MockToDoClientAPI());
+        const {markup, payload} = await renderOnServer();
 
         expect(markup).toContain('do lunch');
         expect(Object.keys(JSON.parse(payload)).sort()).toEqual(['filter', 'status', 'todos']);
     });
 
     test('the client hydrates the server markup without a mismatch and stays interactive', async () => {
-        const {markup, payload} = await renderTodoPage(new MockToDoClientAPI());
+        const {markup, payload} = await renderOnServer();
         const container = document.createElement('div');
 
         container.innerHTML = markup;

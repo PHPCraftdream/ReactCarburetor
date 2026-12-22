@@ -2,7 +2,7 @@ import * as React from "react";
 import {createRoot} from "react-dom/client";
 import './styles.css';
 import {CarburetorProvider, connectDevTools, diagnostics} from "./Carburetor/index";
-import {describeError} from "./ToDo/API/describeError";
+import {describeFailure} from "./Carburetor/Store/Diagnostics/Failures/describeFailure";
 import {MockToDoClientAPI} from "./ToDo/API/MockToDoClientAPI";
 import {ServerCarburetor} from "./ToDo/Carburetors/Features/ServerCarburetor";
 import {TodoShell} from "./ToDo/Components/Shell/TodoShell";
@@ -44,7 +44,7 @@ diagnostics.setEnabled(process.env.NODE_ENV !== 'production');
 // A failure the engine isolated — a subscriber, a listener, an effect cleanup — reaches the app.
 diagnostics.setFailureHandler((error, source) => {
     console.error(source, error);
-    app.scope.get(noticesToken).push('Failure in ' + source + ': ' + describeError(error));
+    app.scope.get(noticesToken).push('Failure in ' + source + ': ' + describeFailure(error));
 });
 
 if (process.env.NODE_ENV !== 'production') {

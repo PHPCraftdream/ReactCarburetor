@@ -1,6 +1,6 @@
 import * as React from "react";
 import {bind, EResourceStatus, ScopedAntiHookComponent} from "../../../Carburetor/index";
-import {describeError} from "../../API/describeError";
+import {describeFailure} from "../../../Carburetor/Store/Diagnostics/Failures/describeFailure";
 import {detailsToken} from "../../Scope/Tokens/detailsToken";
 import {environmentToken} from "../../Scope/Tokens/Features/environmentToken";
 import {noticesToken} from "../../Scope/Tokens/Features/noticesToken";
@@ -74,7 +74,7 @@ export class TodoDetails extends ScopedAntiHookComponent<ITodoDetailsProps, ITod
 
             cache.updateAnswer([id], (previous) => previous && {...previous, estimateMinutes});
         } catch (error) {
-            notices.push('Estimate not saved: ' + describeError(error));
+            notices.push('Estimate not saved: ' + describeFailure(error));
         }
     }
 
@@ -88,7 +88,7 @@ export class TodoDetails extends ScopedAntiHookComponent<ITodoDetailsProps, ITod
         try {
             cache.setAnswer([id], await api.recalculate(id));
         } catch (error) {
-            notices.push('Not recalculated: ' + describeError(error));
+            notices.push('Not recalculated: ' + describeFailure(error));
         }
     }
 

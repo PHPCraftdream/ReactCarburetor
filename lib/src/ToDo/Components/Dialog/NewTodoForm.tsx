@@ -1,6 +1,6 @@
 import * as React from "react";
 import {bind, ScopedAntiHookComponent} from "../../../Carburetor/index";
-import {describeError} from "../../API/describeError";
+import {describeFailure} from "../../../Carburetor/Store/Diagnostics/Failures/describeFailure";
 import {draftToken} from "../../Scope/Tokens/Features/draftToken";
 import {environmentToken} from "../../Scope/Tokens/Features/environmentToken";
 import {noticesToken} from "../../Scope/Tokens/Features/noticesToken";
@@ -66,7 +66,7 @@ export class NewTodoForm extends ScopedAntiHookComponent<INewTodoFormProps> {
         try {
             cache.setAnswer([id], await api.saveNotes(id, lines));
         } catch (error) {
-            notices.push('Notes not saved: ' + describeError(error));
+            notices.push('Notes not saved: ' + describeFailure(error));
         }
     }
 

@@ -1,4 +1,5 @@
 import {CarburetorScope, IPersistDisposer, IStorageLike, persist, storeEffect} from "../../Carburetor/index";
+import {describeFailure} from "../../Carburetor/Store/Diagnostics/Failures/describeFailure";
 import {IToDoServerAPI} from "../API/Models";
 import {MockToDoClientAPI} from "../API/MockToDoClientAPI";
 import {ServerCarburetor} from "../Carburetors/Features/ServerCarburetor";
@@ -55,7 +56,7 @@ export const createTodoScope = (
     scope.set(undoToken, undo);
 
     const reportStorage = (error: unknown): void => {
-        notices.push('Storage: ' + (error instanceof Error ? error.message : String(error)));
+        notices.push('Storage: ' + describeFailure(error));
     };
 
     // Loads what was stored, then mirrors every change back.
