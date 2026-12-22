@@ -63,6 +63,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `storeEffect`. Before, `computed as derive` or `Engine.computed` slipped past the rules about computed bodies, and
   a renamed `storeEffect` past `require-subscription-disposal` and `prefer-store-effect`.
 - `no-react-hooks-in-components` follows a hook through more than eight aliases.
+- `ResourceCache` adds a new key to a state whose entry dictionary is frozen, sealed or non-extensible. Before,
+  `load`, `suspend` and `refresh` of such a key failed with a `TypeError`.
+- The words of a reason after ` -- ` in a disable directive are no longer read as rule names: before, a rule
+  mentioned there was silenced too. `carburetor-disable-line` and `oxlint-disable-line` are honoured by the
+  native linter.
 
 ## [0.4.0] - 2026-12-07
 

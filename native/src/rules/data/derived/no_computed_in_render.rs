@@ -183,18 +183,35 @@ class Row extends AntiHookComponent {
 
     #[test]
     fn a_long_chain_of_aliases_is_followed_and_a_cycle_ends() {
-        let mut source = String::from("import {computed as c0} from '@react-carburetor/core';\n");
+        let mut aliases = String::from("import {computed as c0} from '@react-carburetor/core';\n");
 
-        for index in 1..=20 {
-            source.push_str(&format!("const c{index} = c{};\n", index - 1));
+        for index in 1..=1000 {
+            aliases.push_str(&format!("const c{index} = c{};\n", index - 1));
         }
 
-        source.push_str("const a = b;\nconst b = a;\n");
-        source.push_str(
-            "class Row extends AntiHookComponent {\n    render() { a(run); return c20(run); }\n}\n",
-        );
+        aliases.push_str("const a = b;\nconst b = a;\n");
 
-        assert_eq!(lines(&diagnose(&source, check)), [25]);
+        // Whichever is asked first, the links it walked answer for the next.
+        for calls in [["a", "c1000", "c1", "c500"], ["c1", "c500", "c1000", "a"]] {
+            let mut source = aliases.clone();
+
+            source.push_str("class Row extends AntiHookComponent {\n    render() {\n");
+
+            for call in calls {
+                source.push_str(&format!("        {call}(run);\n"));
+            }
+
+            source.push_str("        return null;\n    }\n}\n");
+
+            let reported: Vec<usize> = calls
+                .iter()
+                .enumerate()
+                .filter(|(_, call)| **call != "a")
+                .map(|(index, _)| 1006 + index)
+                .collect();
+
+            assert_eq!(lines(&diagnose(&source, check)), reported, "{calls:?}");
+        }
     }
 
     #[test]

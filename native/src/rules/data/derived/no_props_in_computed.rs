@@ -8,7 +8,8 @@
 //! moving it out is the same edit that answers this one. See docs/hazards.md, H39.
 
 use oxc_ast::ast::{
-    BindingPattern, CallExpression, Expression, MemberExpression, Program, VariableDeclarator,
+    Argument, BindingPattern, CallExpression, Expression, MemberExpression, Program,
+    VariableDeclarator,
 };
 use oxc_ast::AstKind;
 use oxc_semantic::{NodeId, Semantic};
@@ -46,23 +47,61 @@ struct Check<'a, 's> {
     bodies: Vec<Body>,
 }
 
-/// Whether a function is handed the `this` around it: `map(fn, this)` and alike, or `fn.bind(this)`.
-/// `ancestors` start at the function's parent.
-fn handed_outer_this<'a>(ancestors: impl Iterator<Item = AstKind<'a>>) -> bool {
-    let takes_this = |call: &CallExpression<'_>| {
-        call.arguments.iter().any(|argument| {
-            argument.as_expression().is_some_and(|argument| {
+/// The array methods that call the function passed first with the argument after it as `this`.
+const THIS_ARG_METHODS: [&str; 10] = [
+    "every",
+    "filter",
+    "find",
+    "findIndex",
+    "findLast",
+    "findLastIndex",
+    "flatMap",
+    "forEach",
+    "map",
+    "some",
+];
+
+/// Whether the function at `span` is handed the `this` around it: `fn.bind(this)`, `fn.call(this)`,
+/// `fn.apply(this)`, `rows.map(fn, this)` and `Array.from(rows, fn, this)`. `this` anywhere else is an
+/// ordinary argument. `ancestors` start at the function's parent.
+fn handed_outer_this<'a>(ancestors: impl Iterator<Item = AstKind<'a>>, span: Span) -> bool {
+    let is_this = |argument: Option<&Argument<'_>>| {
+        argument
+            .and_then(Argument::as_expression)
+            .is_some_and(|argument| {
                 matches!(unwrap_expression(argument), Expression::ThisExpression(_))
             })
-        })
     };
     let mut ancestors =
         ancestors.skip_while(|kind| matches!(kind, AstKind::ParenthesizedExpression(_)));
 
     match ancestors.next() {
-        Some(AstKind::CallExpression(call)) => takes_this(call),
-        Some(AstKind::StaticMemberExpression(member)) if member.property.name == "bind" => {
-            matches!(ancestors.next(), Some(AstKind::CallExpression(call)) if takes_this(call))
+        Some(AstKind::StaticMemberExpression(member))
+            if matches!(member.property.name.as_str(), "bind" | "call" | "apply") =>
+        {
+            matches!(
+                ancestors.next(),
+                Some(AstKind::CallExpression(call)) if is_this(call.arguments.first())
+            )
+        }
+        Some(AstKind::CallExpression(call)) => {
+            let Some(method) = call.callee.get_inner_expression().as_member_expression() else {
+                return false;
+            };
+            let from_array = matches!(
+                method.object().get_inner_expression(),
+                Expression::Identifier(array) if array.name == "Array"
+            );
+            let position = match method.static_property_name() {
+                Some("from") if from_array => 1,
+                Some(name) if THIS_ARG_METHODS.contains(&name) => 0,
+                _ => return false,
+            };
+
+            call.arguments
+                .get(position)
+                .is_some_and(|callback| Context::within(span, callback.span()))
+                && is_this(call.arguments.get(position + 1))
         }
         _ => false,
     }
@@ -83,7 +122,7 @@ impl Check<'_, '_> {
                 return false;
             }
 
-            if !handed_outer_this(ancestors.clone()) {
+            if !handed_outer_this(ancestors.clone(), function.span) {
                 return true;
             }
         }
@@ -308,10 +347,30 @@ class Row extends AntiHookComponent {
             "read(store).rows.map(function () { return this.props.factor; }, this)",
             "read(store).rows.map(function () { return this.props.factor; }.bind(this))",
             "read(store).rows.map((function () { return this.state.factor; }).bind(this))",
+            "function () { return this.props.factor; }.call(this)",
+            "(function () { return this.props.factor; }).apply(this, [])",
+            "read(store).rows.filter(function () { return this.props.factor; }, this)",
+            "Array.from(read(store).rows, function () { return this.props.factor; }, this)",
         ] {
             let source = field(&format!("    a = computed((read) => {body});"));
 
             assert_eq!(lines(&diagnose(&source, check)), [2], "{body}");
+        }
+    }
+
+    #[test]
+    fn this_outside_the_context_position_is_an_ordinary_argument() {
+        for body in [
+            "function () { return this.props.factor; }.bind({props: {factor: 2}}, this)",
+            "function () { return this.props.factor; }.call({props: {factor: 2}}, this)",
+            "read(store).rows.reduce(function () { return this.props.factor; }, this)",
+            "read(store).rows.map(function () { return this.props.factor; }, {}, this)",
+            "register(function () { return this.props.factor; }, this)",
+            "Other.from(read(store).rows, function () { return this.props.factor; }, this)",
+        ] {
+            let source = field(&format!("    a = computed((read) => {body});"));
+
+            assert_eq!(lines(&diagnose(&source, check)), CLEAN, "{body}");
         }
     }
 

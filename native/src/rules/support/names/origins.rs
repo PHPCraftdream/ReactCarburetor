@@ -41,8 +41,27 @@ pub struct Origin<'a> {
     pub name: &'a str,
 }
 
-/// How many links are followed before giving up: far past any real chain, and short of the stack.
-const MAX_ALIAS_DEPTH: usize = 256;
+/// Where reading an expression or a declaration leads, and the members then taken from that,
+/// outermost first.
+struct Step<'a> {
+    next: Next<'a>,
+    members: Vec<&'a str>,
+}
+
+enum Next<'a> {
+    /// An origin known at once.
+    Found(Binding<'a>),
+    /// Another symbol to follow.
+    Symbol(SymbolId),
+}
+
+/// The origin after taking `members`, listed outermost first, from `binding`.
+fn taken<'a>(binding: Option<Binding<'a>>, members: &[&'a str]) -> Option<Binding<'a>> {
+    members
+        .iter()
+        .rev()
+        .try_fold(binding?, |binding, name| binding.member(name))
+}
 
 /// The imports of one file, through which a called name is followed back to where it came from.
 /// One index serves every rule that asks, so each symbol is followed once per file.
@@ -129,33 +148,45 @@ impl<'a> Origins<'a> {
         }
     }
 
-    /// What an identifier stands for: an import, a function this file declares, or an alias of
-    /// either.
-    fn declared(
-        &self,
-        symbol: SymbolId,
-        semantic: &Semantic<'a>,
-        next: usize,
-    ) -> Option<Binding<'a>> {
-        if let Some(binding) = self.values.get(&symbol) {
-            return Some(*binding);
+    /// What a step stands for. Aliases are followed in a loop, so no chain is too long for them, and
+    /// a symbol met again while it is being followed ends a cycle as unknown.
+    fn follow(&self, step: Step<'a>, semantic: &Semantic<'a>) -> Option<Binding<'a>> {
+        let Step {
+            mut next,
+            members: outer,
+        } = step;
+        // The symbols walked through, each with the members it takes from what the next stands for.
+        let mut links = Vec::new();
+        let mut found = loop {
+            let symbol = match next {
+                Next::Found(binding) => break Some(binding),
+                Next::Symbol(symbol) => symbol,
+            };
+            if let Some(binding) = self.values.get(&symbol) {
+                break Some(*binding);
+            }
+            if let Some(known) = self.followed.borrow().get(&symbol) {
+                break *known;
+            }
+            self.followed.borrow_mut().insert(symbol, None);
+            let Some(step) = self.declaration(symbol, semantic) else {
+                break None;
+            };
+            links.push((symbol, step.members));
+            next = step.next;
+        };
+
+        for (symbol, members) in links.into_iter().rev() {
+            found = taken(found, &members);
+            self.followed.borrow_mut().insert(symbol, found);
         }
-        if let Some(known) = self.followed.borrow().get(&symbol) {
-            return *known;
-        }
-        self.followed.borrow_mut().insert(symbol, None);
-        let binding = self.declaration(symbol, semantic, next);
-        self.followed.borrow_mut().insert(symbol, binding);
-        binding
+
+        taken(found, &outer)
     }
 
-    /// What a local symbol's own declaration makes it; nothing when it is written again.
-    fn declaration(
-        &self,
-        symbol: SymbolId,
-        semantic: &Semantic<'a>,
-        next: usize,
-    ) -> Option<Binding<'a>> {
+    /// What a local symbol's own declaration leads to: a function this file declares, or an alias;
+    /// nothing when it is written again.
+    fn declaration(&self, symbol: SymbolId, semantic: &Semantic<'a>) -> Option<Step<'a>> {
         if semantic
             .scoping()
             .get_resolved_references(symbol)
@@ -163,9 +194,12 @@ impl<'a> Origins<'a> {
         {
             return None;
         }
-        let local = |name: &'a str| Binding {
-            module: SAME_FILE,
-            export: Export::Named(name),
+        let local = |name: &'a str| Step {
+            next: Next::Found(Binding {
+                module: SAME_FILE,
+                export: Export::Named(name),
+            }),
+            members: Vec::new(),
         };
         let declaration = match semantic.symbol_declaration(symbol).kind() {
             AstKind::Function(function) => {
@@ -180,7 +214,7 @@ impl<'a> Origins<'a> {
                 Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_) => {
                     Some(local(name.name.as_str()))
                 }
-                _ => self.binding(value, semantic, next),
+                _ => Self::read(value, semantic, Vec::new()),
             };
         }
         let BindingPattern::ObjectPattern(pattern) = &declaration.id else {
@@ -198,45 +232,47 @@ impl<'a> Origins<'a> {
             PropertyKey::StringLiteral(name) => name.value.as_str(),
             _ => return None,
         };
-        self.binding(value, semantic, next)?.member(name)
+        Self::read(value, semantic, vec![name])
     }
 
-    fn binding(
-        &self,
-        expression: &Expression<'a>,
+    /// Strips the member accesses off an expression, down to what they are taken from.
+    fn read(
+        mut expression: &Expression<'a>,
         semantic: &Semantic<'a>,
-        depth: usize,
-    ) -> Option<Binding<'a>> {
-        if depth >= MAX_ALIAS_DEPTH {
-            return None;
-        }
-        let next = depth.checked_add(1)?;
-        match expression.get_inner_expression() {
-            Expression::Identifier(identifier) => {
-                let symbol = identifier
-                    .reference_id
-                    .get()
-                    .and_then(|id| semantic.scoping().get_reference(id).symbol_id())?;
-                self.declared(symbol, semantic, next)
-            }
-            Expression::StaticMemberExpression(member) => self
-                .binding(&member.object, semantic, next)?
-                .member(member.property.name.as_str()),
-            Expression::ComputedMemberExpression(member) => {
-                let Expression::StringLiteral(name) = member.expression.get_inner_expression()
-                else {
-                    return None;
-                };
-                self.binding(&member.object, semantic, next)?
-                    .member(name.value.as_str())
-            }
-            Expression::CallExpression(call) => {
-                required_module(call, Some(semantic)).map(|module| Binding {
-                    module,
-                    export: Export::Namespace,
-                })
-            }
-            _ => None,
+        mut members: Vec<&'a str>,
+    ) -> Option<Step<'a>> {
+        loop {
+            expression = match expression.get_inner_expression() {
+                Expression::Identifier(identifier) => {
+                    let symbol = identifier
+                        .reference_id
+                        .get()
+                        .and_then(|id| semantic.scoping().get_reference(id).symbol_id())?;
+                    let next = Next::Symbol(symbol);
+                    return Some(Step { next, members });
+                }
+                Expression::StaticMemberExpression(member) => {
+                    members.push(member.property.name.as_str());
+                    &member.object
+                }
+                Expression::ComputedMemberExpression(member) => {
+                    let Expression::StringLiteral(name) = member.expression.get_inner_expression()
+                    else {
+                        return None;
+                    };
+                    members.push(name.value.as_str());
+                    &member.object
+                }
+                Expression::CallExpression(call) => {
+                    let module = required_module(call, Some(semantic))?;
+                    let next = Next::Found(Binding {
+                        module,
+                        export: Export::Namespace,
+                    });
+                    return Some(Step { next, members });
+                }
+                _ => return None,
+            };
         }
     }
 
@@ -246,7 +282,8 @@ impl<'a> Origins<'a> {
         expression: &Expression<'a>,
         semantic: &Semantic<'a>,
     ) -> Option<Origin<'a>> {
-        let Binding { module, export } = self.binding(expression, semantic, 0)?;
+        let step = Self::read(expression, semantic, Vec::new())?;
+        let Binding { module, export } = self.follow(step, semantic)?;
         match export {
             Export::Named(name) | Export::Default(name) => Some(Origin { module, name }),
             Export::Namespace => None,
