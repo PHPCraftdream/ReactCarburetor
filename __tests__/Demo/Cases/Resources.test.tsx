@@ -129,6 +129,20 @@ describe('demo cases: cached resources', () => {
         close();
     });
 
+    test('reload asks the server again, and a failed one keeps the list', async () => {
+        const {container, close} = await mountShell();
+
+        click(container, 'server-fail-next');
+        click(container, 'list-reload');
+        await waitFor(() => expect(textOf(container, 'list-status')).toContain('Load failed'));
+        expect(allByTestId(container, 'todo-item').length).toEqual(4);
+
+        click(container, 'list-reload');
+        await waitFor(() => expect(textOf(container, 'list-status')).toContain('Synced'));
+
+        close();
+    });
+
     test('the server panel makes the next request fail, and a retry recovers', async () => {
         const {container, close} = await mountShell();
 

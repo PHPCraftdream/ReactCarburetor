@@ -87,6 +87,14 @@ export class TodoCarburetor extends Carburetor<ITodoList, ITodoEvents> {
         return this.list.load().then(this.applyLoadedList, this.ignoreSuperseded);
     };
 
+    /**
+     * Asks the server again even while the last answer is still fresh, which is what a reload
+     * button means; loadData() would be served from memory until the ttl runs out.
+     */
+    public reloadData = (): Promise<void> => {
+        return this.list.refresh().then(this.applyLoadedList, this.ignoreSuperseded);
+    };
+
     /** Cancels a load in flight; the list keeps what it had. */
     public abortLoad = (): void => {
         this.list.abort();

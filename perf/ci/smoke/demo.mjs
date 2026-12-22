@@ -1,5 +1,6 @@
-// Clicks through the built demo app in headless Chrome over the DevTools protocol, and fails on
-// any console error, console warning or uncaught exception.
+// Clicks through the demo app in headless Chrome over the DevTools protocol, and fails on any
+// console error, console warning or uncaught exception. The argument is a build directory, or the
+// address of a running dev server.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
@@ -8,7 +9,9 @@ import {extname, resolve, sep} from 'node:path';
 
 const chrome = process.env.CHROME_BIN;
 if (!chrome || !existsSync(chrome)) throw new Error('CHROME_BIN must identify the installed Chrome');
-const bundle = resolve(process.argv[2] ?? 'lib/build');
+const target = process.argv[2] ?? 'lib/build';
+const remote = target.startsWith('http') ? target : undefined;
+const bundle = resolve(remote ? 'lib/build' : target);
 const output = resolve('worktrees/ci-results/demo');
 mkdirSync(output, {recursive: true});
 
@@ -98,6 +101,7 @@ async function scenario() {
     await type('draft-title', 'from the smoke');
     await click('draft-save');
     await until('the new todo', () => all('todo-title')[0]?.value === 'from the smoke');
+    await until('its estimate in the hooks widget', () => text('hooks-estimate').includes('min'));
 
     await click('complete-all');
     await until('everything done', () => text('hooks-progress') === '100% done');
@@ -197,15 +201,21 @@ try {
             expression: '(' + body.toString() + ')()', awaitPromise: true, returnByValue: true,
         });
 
-        assert.equal(exceptionDetails, undefined,
-            (exceptionDetails?.exception?.description ?? '') + '\n' + page.problems.join('\n'));
+        if (exceptionDetails) {
+            // What the page showed, and what it complained about, at the moment a step gave up.
+            const shown = await page.send('Runtime.evaluate', {
+                expression: 'location.href + "\\n" + document.body?.innerText', returnByValue: true,
+            });
+
+            assert.fail([exceptionDetails.exception?.description, ...page.problems, shown.result.value].join('\n'));
+        }
         assert.equal(result.value, 'passed');
     };
 
     await page.send('Runtime.enable');
     await page.send('Log.enable');
     await page.send('Page.enable');
-    await page.send('Page.navigate', {url: 'http://127.0.0.1:' + server.address().port + '/'});
+    await page.send('Page.navigate', {url: remote ?? 'http://127.0.0.1:' + server.address().port + '/'});
     // The document has to exist before a script can be evaluated in it.
     await new Promise((done) => setTimeout(done, 1000));
     await run(scenario);

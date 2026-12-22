@@ -18,7 +18,7 @@ export class ListStatus extends ScopedAntiHookComponent {
     /** Reloads from the server; cached details go stale and refetch where they are on screen. */
     @bind
     public handleReload(): void {
-        void this.resolve(todoToken).loadData().then(this.resolve(undoToken).reset);
+        void this.resolve(todoToken).reloadData().then(this.resolve(undoToken).reset);
         this.resolve(detailsToken).invalidateAll();
     }
 

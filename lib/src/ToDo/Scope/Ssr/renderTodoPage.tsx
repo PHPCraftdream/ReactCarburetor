@@ -8,6 +8,7 @@ import {createTodoScope} from "../createTodoScope";
 import {filterToken} from "../Tokens/filterToken";
 import {statusToken} from "../Tokens/statusToken";
 import {todoToken} from "../Tokens/todoToken";
+import {undoToken} from "../Tokens/undoToken";
 import {IRenderedPage} from "./Models";
 
 /**
@@ -23,6 +24,8 @@ export const renderTodoPage = async (api: IToDoServerAPI, server?: ServerCarbure
     try {
         const todos = scope.get(todoToken);
         todos.setData(await api.getTodoList());
+        // As on the client: a list that came from the server is not something to undo.
+        scope.get(undoToken).reset();
 
         const markup = renderToString(
             <CarburetorProvider scope={scope}>
