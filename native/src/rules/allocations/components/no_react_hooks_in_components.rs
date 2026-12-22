@@ -154,14 +154,15 @@ impl<'a> Check<'a, '_> {
     }
 }
 
-/// What to say about one hook: the class member that replaces it, or how a foreign one is kept out.
+/// What to say about one hook: the class member that replaces it, or how a foreign one is kept out;
+/// and the mask that allows it, ready to paste.
 fn message(module: &str, name: &str) -> String {
     if HookPolicy::default().reports_module(module) {
         return format!(
             "{name}() is a hook, and a component that needs one is an AntiHookComponent: \
              state and @bind methods, this.useCarburetor, this.useComputed and \
-             this.useResource in render, this.useEffect in useEffects. A hooks-first codebase \
-             turns this rule off."
+             this.useResource in render, this.useEffect in useEffects. To keep it, allow it: \
+             \"allow\": [\"{module}#{name}\"]."
         );
     }
 
@@ -425,6 +426,27 @@ function Widget({useLater}) {
         assert!(rows[0]
             .message
             .contains(r#""allow": ["react-router-dom#useNavigate"]"#));
+    }
+
+    #[test]
+    fn the_message_of_a_default_hook_names_the_class_api_and_the_mask() {
+        let source = "import {useMemo} from 'react';
+import {useCarburetorValue as read} from '@react-carburetor/core/interop';
+function Widget() { useMemo(build, []); return <p>{read(store, select)}</p>; }";
+        let rows = diagnose(source, check);
+
+        assert_eq!(rows.len(), 2);
+        for (row, mask) in rows.iter().zip([
+            "react#useMemo",
+            "@react-carburetor/core/interop#useCarburetorValue",
+        ]) {
+            assert!(row.message.contains("AntiHookComponent"));
+            assert!(row.message.contains(&format!(r#""allow": ["{mask}"]"#)));
+
+            // The mask the message gives does allow the hook.
+            let options = format!(r#"{{"allow": ["{mask}"]}}"#);
+            assert_eq!(diagnose_options(source, &options).len(), 1);
+        }
     }
 
     #[test]
