@@ -9,9 +9,12 @@
 //! This rule tracks which `computed(...)` call encloses a node and what that body named its reader.
 
 use oxc_ast::ast::{Argument, CallExpression, FormalParameters, Program};
+use oxc_semantic::Semantic;
 
 use crate::rules::report;
 use crate::rules::support::bases::Bases;
+use crate::rules::support::closures::build_semantic;
+use crate::rules::support::names::origins::Origins;
 use crate::rules::support::names::{call_receiver_name, computed_factory, member_call_name};
 use crate::rules::support::walk::{walk_rule, Context, Rule};
 use crate::{Diagnostic, Source};
@@ -45,8 +48,10 @@ fn first_parameter_name<'a>(parameters: &'a FormalParameters<'a>) -> Option<&'a 
         .map(|identifier| identifier.name.as_str())
 }
 
-struct Check<'s> {
+struct Check<'a, 's> {
     source: &'s Source<'s>,
+    semantic: &'s Semantic<'a>,
+    origins: Origins<'a>,
     diagnostics: Vec<Diagnostic>,
     /// The readers of the `computed(...)` calls currently enclosing the walk, innermost last. An
     /// entry is `None` when the body named no reader, which still makes the body a computed body.
@@ -54,13 +59,13 @@ struct Check<'s> {
     readers: Vec<Option<String>>,
 }
 
-impl<'a, 's> Rule<'a> for Check<'s> {
+impl<'a> Rule<'a> for Check<'a, '_> {
     fn finish(&mut self) -> Vec<Diagnostic> {
         std::mem::take(&mut self.diagnostics)
     }
 
     fn call(&mut self, call: &CallExpression<'a>, _context: &Context) {
-        if computed_factory(call).is_some() {
+        if computed_factory(call, &self.origins, self.semantic).is_some() {
             self.readers.push(reader_name(call).map(str::to_string));
         } else {
             self.check(call);
@@ -68,13 +73,13 @@ impl<'a, 's> Rule<'a> for Check<'s> {
     }
 
     fn leave_call(&mut self, call: &CallExpression<'a>, _context: &Context) {
-        if computed_factory(call).is_some() {
+        if computed_factory(call, &self.origins, self.semantic).is_some() {
             self.readers.pop();
         }
     }
 }
 
-impl<'s> Check<'s> {
+impl Check<'_, '_> {
     /// Reports a read that bypasses the reader of the computed body it sits in.
     fn check(&mut self, call: &CallExpression<'_>) {
         if self.readers.is_empty() {
@@ -120,13 +125,21 @@ impl<'s> Check<'s> {
 
 /// Runs the rule over one parsed file.
 pub fn check(program: &Program<'_>, source: &Source, bases: &Bases) -> Vec<Diagnostic> {
-    walk_rule(program, make_rule(source), bases)
+    let semantic = build_semantic(program);
+
+    walk_rule(program, make_rule(program, source, &semantic), bases)
 }
 
 /// Creates the rule's per-file state for a shared walk.
-pub(in crate::rules) fn make_rule<'s>(source: &'s Source<'s>) -> impl Rule<'s> + 's {
+pub(in crate::rules) fn make_rule<'a, 's>(
+    program: &'a Program<'a>,
+    source: &'s Source<'s>,
+    semantic: &'s Semantic<'a>,
+) -> impl Rule<'a> + 's {
     Check {
         source,
+        semantic,
+        origins: Origins::from_program(program),
         diagnostics: Vec::new(),
         readers: Vec::new(),
     }
@@ -151,6 +164,17 @@ mod tests {
 
         assert_eq!(lines(&diagnose(direct, check)), [2]);
         assert_eq!(lines(&diagnose(tracked, check)), [] as [usize; 0]);
+    }
+
+    #[test]
+    fn a_renamed_or_namespaced_factory_body_is_checked() {
+        let source = "import {computed as derive} from '@react-carburetor/core';
+import * as Engine from '@react-carburetor/core/engine';
+const a = derive((read) => store.getData().x);
+const b = Engine.keyedComputed((read, id) => store.getData()[id]);
+";
+
+        assert_eq!(lines(&diagnose(source, check)), [3, 4]);
     }
 
     #[test]

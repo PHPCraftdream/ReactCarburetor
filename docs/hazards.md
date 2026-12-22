@@ -1457,6 +1457,12 @@ export class Count extends AntiHookComponent {
 `render` of a component class, in a function component, or in a synchronous callback such as `map` inside
 either. A callback that runs later is not render code, so `useMemo(() => computed(...), [])` is not reported.
 
+The factory is known by its name. Under another spelling (`computed as derive`, `Engine.computed`,
+`const {computed: derive} = Engine`) it is followed back to its import, from `@react-carburetor/core` or from a
+module of your project (a relative path, or `@/`, `~`, `#`), which may re-export it. A renamed re-export of a
+barrel imported by a bare module name is not followed. `no-props-in-computed`, `no-computed-get-in-computed` and the
+`storeEffect` rules recognise their functions the same way.
+
 **False positives.** Low: a function of another library that is also called `computed`.
 
 ### H39 — props or state read in a computed body
@@ -1496,7 +1502,8 @@ For a value one component uses, `connectSelection` also works: its selector runs
 **Rule** `no-props-in-computed` — **error**.
 
 **Detection.** The first `this.props` or `this.state` in the body of a `computed(...)` or
-`keyedComputed(...)` call inside a component class. A computed created in render is reported by H38 instead.
+`keyedComputed(...)` call inside a component class, also as `this['props']` or taken out with
+`const {props} = this`. A computed created in render is reported by H38 instead.
 
 **False positives.** A prop that never changes during the life of the component.
 

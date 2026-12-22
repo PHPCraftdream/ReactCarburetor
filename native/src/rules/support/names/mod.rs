@@ -4,8 +4,12 @@
 //! every function here answers `None` in that case rather than guessing, because a report a reader
 //! cannot verify is worse than no report.
 
+pub mod origins;
+
 use oxc_ast::ast::{CallExpression, Expression, IdentifierReference, PropertyKey};
 use oxc_semantic::{Semantic, SymbolId};
+
+use origins::Origins;
 
 /// The method name in `something.name(...)`, given the call's callee.
 pub fn member_call_name<'a>(callee: &'a Expression<'a>) -> Option<&'a str> {
@@ -67,26 +71,47 @@ pub fn referenced_symbol(
 }
 
 /// The factory a `computed(...)` or `keyedComputed(...)` call names, for the rules about computed
-/// bodies; a method of that name belongs to somebody else.
-pub fn computed_factory(call: &CallExpression<'_>) -> Option<&'static str> {
-    let Expression::Identifier(identifier) = &call.callee else {
-        return None;
+/// bodies. The bare name counts wherever it comes from; a renamed one, a namespace member or a
+/// destructured one counts when it is the library's or a project module's. A method of an object of
+/// that name belongs to somebody else.
+pub fn computed_factory<'a>(
+    call: &CallExpression<'a>,
+    origins: &Origins<'a>,
+    semantic: &Semantic<'a>,
+) -> Option<&'static str> {
+    const FACTORIES: [&str; 2] = ["computed", "keyedComputed"];
+
+    let bare = match &call.callee {
+        Expression::Identifier(identifier) => {
+            FACTORIES.into_iter().find(|name| identifier.name == *name)
+        }
+        _ => None,
     };
 
-    ["computed", "keyedComputed"]
-        .into_iter()
-        .find(|name| identifier.name == *name)
+    bare.or_else(|| origins.library_name(&call.callee, semantic, &FACTORIES))
 }
 
 /// Whether a call is `storeEffect(store, select, effect)` or `storeEffect(computed, effect)`,
-/// called by name or through a namespace import (`Engine.storeEffect(...)`), never on `this`.
-pub fn is_store_effect(call: &CallExpression<'_>) -> bool {
-    let named = match unwrap_expression(&call.callee) {
+/// called by name, under an import alias or through a namespace import
+/// (`Engine.storeEffect(...)`), never on `this`.
+pub fn is_store_effect<'a>(
+    call: &CallExpression<'a>,
+    origins: &Origins<'a>,
+    semantic: &Semantic<'a>,
+) -> bool {
+    if !matches!(call.arguments.len(), 2 | 3) {
+        return false;
+    }
+
+    let spelled = match unwrap_expression(&call.callee) {
         Expression::Identifier(identifier) => identifier.name == "storeEffect",
         callee => member_call_name(callee) == Some("storeEffect") && !called_on_this(callee),
     };
 
-    named && matches!(call.arguments.len(), 2 | 3)
+    spelled
+        || origins
+            .library_name(&call.callee, semantic, &["storeEffect"])
+            .is_some()
 }
 
 /// The expression with its type-level and syntactic wrappers removed.

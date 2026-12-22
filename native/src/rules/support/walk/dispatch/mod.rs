@@ -34,6 +34,10 @@ pub(super) fn run(
         data::writes::no_store_write_in_render::RULE,
         boundaries::require_subscription_disposal::RULE,
         boundaries::one_export_per_file::RULE,
+        data::derived::no_computed_in_render::RULE,
+        data::derived::no_props_in_computed::RULE,
+        data::reads::no_computed_get_in_computed::RULE,
+        effects::prefer_store_effect::RULE,
     ];
     let semantic = semantic_rules
         .iter()
@@ -157,12 +161,24 @@ pub(super) fn run(
             allocations::prefer_function_component::RULE => Some(Box::new(
                 allocations::prefer_function_component::make_rule(source),
             )),
-            data::derived::no_computed_in_render::RULE => Some(Box::new(
-                data::derived::no_computed_in_render::make_rule(source),
-            )),
-            data::derived::no_props_in_computed::RULE => Some(Box::new(
-                data::derived::no_props_in_computed::make_rule(source),
-            )),
+            data::derived::no_computed_in_render::RULE => {
+                Some(Box::new(data::derived::no_computed_in_render::make_rule(
+                    program,
+                    source,
+                    semantic
+                        .as_ref()
+                        .expect("enabled rule has shared semantics"),
+                )))
+            }
+            data::derived::no_props_in_computed::RULE => {
+                Some(Box::new(data::derived::no_props_in_computed::make_rule(
+                    program,
+                    source,
+                    semantic
+                        .as_ref()
+                        .expect("enabled rule has shared semantics"),
+                )))
+            }
             data::reads::no_computed_get_in_render::RULE => Some(Box::new(
                 data::reads::no_computed_get_in_render::make_rule(source),
             )),
@@ -176,7 +192,13 @@ pub(super) fn run(
                 data::reads::no_use_carburetor_outside_render::make_rule(source),
             )),
             data::reads::no_computed_get_in_computed::RULE => Some(Box::new(
-                data::reads::no_computed_get_in_computed::make_rule(source),
+                data::reads::no_computed_get_in_computed::make_rule(
+                    program,
+                    source,
+                    semantic
+                        .as_ref()
+                        .expect("enabled rule has shared semantics"),
+                ),
             )),
             _ => None,
         };

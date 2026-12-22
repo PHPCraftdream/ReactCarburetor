@@ -60,6 +60,9 @@ pub(super) fn check_with_shared<'a>(
         effects::no_async_effect::RULE => {
             effects::no_async_effect::check_with_semantic(program, source, semantic)
         }
+        effects::prefer_store_effect::RULE => {
+            effects::prefer_store_effect::check_with_semantic(program, source, semantic)
+        }
         allocations::no_react_hooks_in_components::RULE => {
             allocations::no_react_hooks_in_components::check_with_semantic(
                 program,

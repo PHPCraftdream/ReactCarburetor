@@ -7,22 +7,27 @@
 //! See docs/hazards.md, H38.
 
 use oxc_ast::ast::{CallExpression, Program};
+use oxc_semantic::Semantic;
 
 use crate::rules::report;
 use crate::rules::support::bases::Bases;
+use crate::rules::support::closures::build_semantic;
 use crate::rules::support::names::computed_factory;
+use crate::rules::support::names::origins::Origins;
 use crate::rules::support::walk::{walk_rule, Context, Rule};
 use crate::{Diagnostic, Source};
 
 /// The id this rule reports under; the registry keys its severity by it.
 pub const RULE: &str = "carburetor/no-computed-in-render";
 
-struct Check<'s> {
+struct Check<'a, 's> {
     source: &'s Source<'s>,
+    semantic: &'s Semantic<'a>,
+    origins: Origins<'a>,
     diagnostics: Vec<Diagnostic>,
 }
 
-impl<'a, 's> Rule<'a> for Check<'s> {
+impl<'a> Rule<'a> for Check<'a, '_> {
     fn finish(&mut self) -> Vec<Diagnostic> {
         std::mem::take(&mut self.diagnostics)
     }
@@ -32,7 +37,7 @@ impl<'a, 's> Rule<'a> for Check<'s> {
             return;
         }
 
-        let Some(factory) = computed_factory(call) else {
+        let Some(factory) = computed_factory(call, &self.origins, self.semantic) else {
             return;
         };
 
@@ -49,16 +54,24 @@ impl<'a, 's> Rule<'a> for Check<'s> {
 }
 
 /// Builds this rule's state without traversing the program.
-pub(in crate::rules) fn make_rule<'a, 's>(source: &'s Source<'s>) -> impl Rule<'a> + 's {
+pub(in crate::rules) fn make_rule<'a, 's>(
+    program: &'a Program<'a>,
+    source: &'s Source<'s>,
+    semantic: &'s Semantic<'a>,
+) -> impl Rule<'a> + 's {
     Check {
         source,
+        semantic,
+        origins: Origins::from_program(program),
         diagnostics: Vec::new(),
     }
 }
 
 /// Runs the rule over one parsed file.
 pub fn check(program: &Program<'_>, source: &Source, bases: &Bases) -> Vec<Diagnostic> {
-    walk_rule(program, make_rule(source), bases)
+    let semantic = build_semantic(program);
+
+    walk_rule(program, make_rule(program, source, &semantic), bases)
 }
 
 #[cfg(test)]
@@ -123,6 +136,44 @@ class Row extends AntiHookComponent {
     b = computed((read) => read(store).b);
     build() { return computed((read) => read(store).c); }
     render() { return <b>{this.useComputed(a)}</b>; }
+}
+";
+
+        assert_eq!(lines(&diagnose(source, check)), CLEAN);
+    }
+
+    #[test]
+    fn a_renamed_or_namespaced_factory_is_still_a_factory() {
+        let source = "import {computed as derive} from '@react-carburetor/core';
+import * as Engine from '@react-carburetor/core/engine';
+import {keyedComputed as byId} from '../engine';
+const {computed: taken} = Engine;
+const local = derive;
+class Row extends AntiHookComponent {
+    render() {
+        derive((read) => read(store).a);
+        Engine.computed((read) => read(store).a);
+        Engine['keyedComputed']((read, id) => id);
+        byId((read, id) => id);
+        taken((read) => read(store).a);
+        return local((read) => read(store).a);
+    }
+}
+";
+
+        assert_eq!(lines(&diagnose(source, check)), [8, 9, 10, 11, 12, 13]);
+    }
+
+    #[test]
+    fn a_renamed_function_of_another_package_is_left_alone() {
+        let source = "import {computed as observed} from 'mobx';
+import * as vue from 'vue';
+import {computed as derive} from '@react-carburetor/core';
+class Row extends AntiHookComponent {
+    render() {
+        const inner = (derive) => derive(() => 1);
+        return <b>{observed(() => 1)}{vue.computed(() => 1)}{inner(run)}</b>;
+    }
 }
 ";
 

@@ -17,10 +17,13 @@ use oxc_ast::ast::{
     MethodDefinition, Program,
 };
 use oxc_ast_visit::{walk, Visit};
+use oxc_semantic::Semantic;
 use oxc_syntax::scope::ScopeFlags;
 
 use crate::rules::report;
 use crate::rules::support::bases::Bases;
+use crate::rules::support::closures::build_semantic;
+use crate::rules::support::names::origins::Origins;
 use crate::rules::support::names::{
     called_on_this, is_store_effect, member_call_name, property_key_name,
 };
@@ -62,15 +65,17 @@ fn is_store_watch(call: &CallExpression<'_>) -> bool {
 }
 
 /// The watches inside one effect body, one `componentDidMount` or one `render`.
-struct Watches<'s> {
+struct Watches<'a, 's> {
     source: &'s Source<'s>,
+    semantic: &'s Semantic<'a>,
+    origins: &'s Origins<'a>,
     diagnostics: Vec<Diagnostic>,
     message: &'static str,
     /// Whether functions nested in the body are entered: not in `render`, where they are handlers.
     nested: bool,
 }
 
-impl<'a> Visit<'a> for Watches<'_> {
+impl<'a> Visit<'a> for Watches<'a, '_> {
     fn visit_function(&mut self, function: &Function<'a>, flags: ScopeFlags) {
         if self.nested {
             walk::walk_function(self, function, flags);
@@ -84,7 +89,7 @@ impl<'a> Visit<'a> for Watches<'_> {
     }
 
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        if is_store_watch(call) || is_store_effect(call) {
+        if is_store_watch(call) || is_store_effect(call, self.origins, self.semantic) {
             self.diagnostics.push(report(
                 self.source,
                 call.span.start,
@@ -101,15 +106,19 @@ impl<'a> Visit<'a> for Watches<'_> {
 }
 
 /// One pass over one file: effect callbacks handed to `this.useEffect`, and `componentDidMount`.
-struct Check<'s> {
+struct Check<'a, 's> {
     source: &'s Source<'s>,
+    semantic: &'s Semantic<'a>,
+    origins: Origins<'a>,
     diagnostics: Vec<Diagnostic>,
 }
 
-impl Check<'_> {
-    fn scan_argument(&mut self, argument: &Argument<'_>) {
+impl<'a> Check<'a, '_> {
+    fn scan_argument(&mut self, argument: &Argument<'a>) {
         let mut watches = Watches {
             source: self.source,
+            semantic: self.semantic,
+            origins: &self.origins,
             diagnostics: Vec::new(),
             message: MESSAGE,
             nested: true,
@@ -129,10 +138,12 @@ impl Check<'_> {
         self.diagnostics.append(&mut watches.diagnostics);
     }
 
-    fn scan_function(&mut self, function: &Function<'_>, message: &'static str, nested: bool) {
+    fn scan_function(&mut self, function: &Function<'a>, message: &'static str, nested: bool) {
         if let Some(body) = &function.body {
             let mut watches = Watches {
                 source: self.source,
+                semantic: self.semantic,
+                origins: &self.origins,
                 diagnostics: Vec::new(),
                 message,
                 nested,
@@ -144,7 +155,7 @@ impl Check<'_> {
     }
 }
 
-impl<'a> Visit<'a> for Check<'_> {
+impl<'a> Visit<'a> for Check<'a, '_> {
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
         if member_call_name(&call.callee) == Some("useEffect") && called_on_this(&call.callee) {
             // `useEffect(name, body, deps)` or `useEffect(effect, deps)`.
@@ -182,8 +193,8 @@ impl<'a> Visit<'a> for Check<'_> {
     }
 }
 
-impl Check<'_> {
-    fn inspect_method(&mut self, method: &MethodDefinition<'_>) {
+impl<'a> Check<'a, '_> {
+    fn inspect_method(&mut self, method: &MethodDefinition<'a>) {
         match property_key_name(&method.key) {
             Some("componentDidMount") => self.scan_function(&method.value, MESSAGE, true),
             // A function nested in render is a handler: it runs later, not on every render.
@@ -195,8 +206,21 @@ impl Check<'_> {
 
 /// Runs the rule over one parsed file.
 pub fn check(program: &Program<'_>, source: &Source<'_>, _bases: &Bases) -> Vec<Diagnostic> {
+    let semantic = build_semantic(program);
+
+    check_with_semantic(program, source, &semantic)
+}
+
+/// Runs the rule with a semantic pass shared across rules.
+pub(in crate::rules) fn check_with_semantic<'a>(
+    program: &Program<'a>,
+    source: &Source<'_>,
+    semantic: &Semantic<'a>,
+) -> Vec<Diagnostic> {
     let mut check = Check {
         source,
+        semantic,
+        origins: Origins::from_program(program),
         diagnostics: Vec::new(),
     };
 
@@ -303,6 +327,21 @@ mod tests {
 ";
 
         assert!(diagnose(source, check).is_empty());
+    }
+
+    #[test]
+    fn a_renamed_store_effect_is_still_one() {
+        let source = "import {storeEffect as follow} from '@react-carburetor/core';
+import {storeEffect as foreign} from 'another-library';
+class A extends AntiHookComponent {
+    useEffects() {
+        this.useEffect('theme', () => follow(settings, selectTheme, applyTheme), [settings]);
+        this.useEffect('other', () => foreign(settings, selectTheme, applyTheme), [settings]);
+    }
+}
+";
+
+        assert_eq!(lines(&diagnose(source, check)), [5]);
     }
 
     #[test]

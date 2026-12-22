@@ -7,12 +7,17 @@
 //! One report per computed, at the first such read. A computed created in render is H38's finding:
 //! moving it out is the same edit that answers this one. See docs/hazards.md, H39.
 
-use oxc_ast::ast::{CallExpression, Expression, MemberExpression, Program};
+use oxc_ast::ast::{
+    BindingPattern, CallExpression, Expression, MemberExpression, Program, VariableDeclarator,
+};
+use oxc_semantic::Semantic;
 use oxc_span::{GetSpan, Span};
 
 use crate::rules::report;
 use crate::rules::support::bases::Bases;
-use crate::rules::support::names::computed_factory;
+use crate::rules::support::closures::build_semantic;
+use crate::rules::support::names::origins::Origins;
+use crate::rules::support::names::{computed_factory, property_key_name, unwrap_expression};
 use crate::rules::support::walk::{walk_rule, Context, Rule};
 use crate::{Diagnostic, Source};
 
@@ -29,53 +34,29 @@ struct Body {
     settled: bool,
 }
 
-struct Check<'s> {
+struct Check<'a, 's> {
     source: &'s Source<'s>,
+    semantic: &'s Semantic<'a>,
+    origins: Origins<'a>,
     diagnostics: Vec<Diagnostic>,
     /// The computed calls enclosing the walk, innermost last.
     bodies: Vec<Body>,
 }
 
-impl<'a, 's> Rule<'a> for Check<'s> {
-    fn finish(&mut self) -> Vec<Diagnostic> {
-        std::mem::take(&mut self.diagnostics)
-    }
-
-    fn call(&mut self, call: &CallExpression<'a>, context: &Context) {
-        if computed_factory(call).is_some() {
-            self.bodies.push(Body {
-                span: call.arguments.first().map(|argument| argument.span()),
-                class: context.class_span,
-                settled: context.in_render || !context.in_component,
-            });
+impl Check<'_, '_> {
+    /// Reports `this.props` or `this.state` read at `span`, once per computed body around it.
+    fn read(&mut self, name: &str, span: Span, context: &Context) {
+        if !matches!(name, "props" | "state") {
+            return;
         }
-    }
 
-    fn leave_call(&mut self, call: &CallExpression<'a>, _context: &Context) {
-        if computed_factory(call).is_some() {
-            self.bodies.pop();
-        }
-    }
-
-    fn member(&mut self, expression: &MemberExpression<'a>, context: &Context) {
         let Some(body) = self.bodies.last_mut() else {
             return;
         };
 
-        if body.settled || body.class != context.class_span {
-            return;
-        }
-
-        let MemberExpression::StaticMemberExpression(member) = expression else {
-            return;
-        };
-        let name = member.property.name.as_str();
-
-        if !matches!(member.object, Expression::ThisExpression(_))
-            || !matches!(name, "props" | "state")
-            || !body
-                .span
-                .is_some_and(|span| Context::within(member.span, span))
+        if body.settled
+            || body.class != context.class_span
+            || !body.span.is_some_and(|outer| Context::within(span, outer))
         {
             return;
         }
@@ -90,14 +71,75 @@ impl<'a, 's> Rule<'a> for Check<'s> {
         );
 
         self.diagnostics
-            .push(report(self.source, member.span.start, RULE, message));
+            .push(report(self.source, span.start, RULE, message));
+    }
+}
+
+impl<'a> Rule<'a> for Check<'a, '_> {
+    fn finish(&mut self) -> Vec<Diagnostic> {
+        std::mem::take(&mut self.diagnostics)
+    }
+
+    fn call(&mut self, call: &CallExpression<'a>, context: &Context) {
+        if computed_factory(call, &self.origins, self.semantic).is_some() {
+            self.bodies.push(Body {
+                span: call.arguments.first().map(|argument| argument.span()),
+                class: context.class_span,
+                settled: context.in_render || !context.in_component,
+            });
+        }
+    }
+
+    fn leave_call(&mut self, call: &CallExpression<'a>, _context: &Context) {
+        if computed_factory(call, &self.origins, self.semantic).is_some() {
+            self.bodies.pop();
+        }
+    }
+
+    /// `this.props` and `this['props']` alike.
+    fn member(&mut self, expression: &MemberExpression<'a>, context: &Context) {
+        if !matches!(
+            unwrap_expression(expression.object()),
+            Expression::ThisExpression(_)
+        ) {
+            return;
+        }
+
+        if let Some(name) = expression.static_property_name() {
+            self.read(name, expression.span(), context);
+        }
+    }
+
+    /// `const {props} = this`, which reads it without a member expression.
+    fn declarator(&mut self, declarator: &VariableDeclarator<'a>, context: &Context) {
+        let (BindingPattern::ObjectPattern(pattern), Some(value)) =
+            (&declarator.id, &declarator.init)
+        else {
+            return;
+        };
+
+        if !matches!(unwrap_expression(value), Expression::ThisExpression(_)) {
+            return;
+        }
+
+        for property in &pattern.properties {
+            if let Some(name) = property_key_name(&property.key) {
+                self.read(name, property.span, context);
+            }
+        }
     }
 }
 
 /// Builds this rule's state without traversing the program.
-pub(in crate::rules) fn make_rule<'a, 's>(source: &'s Source<'s>) -> impl Rule<'a> + 's {
+pub(in crate::rules) fn make_rule<'a, 's>(
+    program: &'a Program<'a>,
+    source: &'s Source<'s>,
+    semantic: &'s Semantic<'a>,
+) -> impl Rule<'a> + 's {
     Check {
         source,
+        semantic,
+        origins: Origins::from_program(program),
         diagnostics: Vec::new(),
         bodies: Vec::new(),
     }
@@ -105,7 +147,9 @@ pub(in crate::rules) fn make_rule<'a, 's>(source: &'s Source<'s>) -> impl Rule<'
 
 /// Runs the rule over one parsed file.
 pub fn check(program: &Program<'_>, source: &Source, bases: &Bases) -> Vec<Diagnostic> {
-    walk_rule(program, make_rule(source), bases)
+    let semantic = build_semantic(program);
+
+    walk_rule(program, make_rule(program, source, &semantic), bases)
 }
 
 #[cfg(test)]
@@ -117,18 +161,70 @@ mod tests {
 
     /// Wraps a class field in a component that renders nothing.
     fn field(body: &str) -> String {
-        format!("class Row extends AntiHookComponent {{\n{body}\n    render() {{ return null; }}\n}}\n")
+        format!(
+            "class Row extends AntiHookComponent {{\n{body}\n    render() {{ return null; }}\n}}\n"
+        )
     }
 
     #[test]
     fn a_prop_or_state_read_in_a_field_computed_is_reported() {
         let props = field("    a = computed((read) => read(store).items[this.props.id]);");
-        let state = field("    a = computed((read) => { const {id} = this.state; return read(store)[id]; });");
+        let state = field(
+            "    a = computed((read) => { const {id} = this.state; return read(store)[id]; });",
+        );
         let keyed = field("    a = keyedComputed((read, id) => read(store)[id][this.props.name]);");
 
         assert_eq!(lines(&diagnose(&props, check)), [2]);
         assert_eq!(lines(&diagnose(&state, check)), [2]);
         assert_eq!(lines(&diagnose(&keyed, check)), [2]);
+    }
+
+    #[test]
+    fn a_computed_member_read_of_this_is_the_same_read() {
+        let props = field("    a = computed((read) => read(store).items[this['props'].id]);");
+        let state = field("    a = computed((read) => read(store).items[this[`state`].id]);");
+        let cast = field("    a = computed((read) => read(store).items[(this as Row).props.id]);");
+        let unknown = field("    a = computed((read) => read(store).items[this[name].id]);");
+
+        assert_eq!(lines(&diagnose(&props, check)), [2]);
+        assert_eq!(lines(&diagnose(&state, check)), [2]);
+        assert_eq!(lines(&diagnose(&cast, check)), [2]);
+        assert_eq!(lines(&diagnose(&unknown, check)), CLEAN);
+    }
+
+    #[test]
+    fn destructuring_props_or_state_out_of_this_is_a_read() {
+        let props = field(
+            "    a = computed((read) => {
+        const {props} = this;
+        return read(store).items[props.id];
+    });",
+        );
+        let renamed =
+            field("    a = computed((read) => { const {'state': own} = this; return own.id; });");
+        let other =
+            field("    a = computed((read) => { const {store} = this; return read(store).n; });");
+        let outside =
+            field("    a() { const {props} = this; return computed((read) => read(store)[0]); }");
+
+        assert_eq!(lines(&diagnose(&props, check)), [3]);
+        assert_eq!(lines(&diagnose(&renamed, check)), [2]);
+        assert_eq!(lines(&diagnose(&other, check)), CLEAN);
+        assert_eq!(lines(&diagnose(&outside, check)), CLEAN);
+    }
+
+    #[test]
+    fn a_renamed_or_namespaced_factory_body_is_checked() {
+        let source = "import {computed as derive} from '@react-carburetor/core';
+import * as Engine from '@react-carburetor/core/engine';
+class Row extends AntiHookComponent {
+    a = derive((read) => read(store).items[this.props.id]);
+    b = Engine.keyedComputed((read, id) => read(store)[id][this.state.name]);
+    render() { return null; }
+}
+";
+
+        assert_eq!(lines(&diagnose(source, check)), [4, 5]);
     }
 
     #[test]
@@ -143,7 +239,9 @@ mod tests {
 
     #[test]
     fn a_read_in_a_callback_of_the_body_is_reported() {
-        let source = field("    a = computed((read) => read(store).ids.filter((id) => id !== this.props.id));");
+        let source = field(
+            "    a = computed((read) => read(store).ids.filter((id) => id !== this.props.id));",
+        );
 
         assert_eq!(lines(&diagnose(&source, check)), [2]);
     }

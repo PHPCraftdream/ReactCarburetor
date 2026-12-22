@@ -591,8 +591,8 @@ component has to run the effect for the current value itself, keep the disposer,
 cleanup against the watch's. `this.useStoreEffect(name, store, select, effect)`, or
 `(name, computed, effect)`, does all three. A store watching itself (`this.watch`) and calls whose
 arguments cannot be callbacks (`fs.watch('dir')`) are not reported. A `storeEffect(...)` started the same way is reported too, and a `storeEffect` or `watch` started
-in `render` is reported because every render subscribes again and nothing stops the earlier ones. It is `warn` in the recommended
-preset.
+in `render` is reported because every render subscribes again and nothing stops the earlier ones. An imported
+`storeEffect` is followed under an alias too. It is `warn` in the recommended preset.
 
 ## Functional classes
 

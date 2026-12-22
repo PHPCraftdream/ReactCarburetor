@@ -23,6 +23,7 @@ use oxc_span::{GetSpan, Span};
 use crate::rules::report;
 use crate::rules::support::bases::Bases;
 use crate::rules::support::closures::build_semantic;
+use crate::rules::support::names::origins::Origins;
 use crate::rules::support::names::{
     called_on_this, is_store_effect, member_call_name, property_key_name, unwrap_expression,
 };
@@ -110,15 +111,16 @@ fn has_stable_id(call: &CallExpression<'_>, scoping: &Scoping) -> bool {
     })
 }
 
-struct Check<'s> {
+struct Check<'a, 's> {
     source: &'s Source<'s>,
-    semantic: &'s Semantic<'s>,
+    semantic: &'s Semantic<'a>,
+    origins: Origins<'a>,
     diagnostics: Vec<Diagnostic>,
     /// Span of the expression whose value is discarded, if currently visiting it.
     discarded_expression: Option<Span>,
 }
 
-impl<'a, 's> Visit<'a> for Check<'s> {
+impl<'a> Visit<'a> for Check<'a, '_> {
     fn visit_expression_statement(&mut self, statement: &oxc_ast::ast::ExpressionStatement<'a>) {
         let previous = self.discarded_expression;
         self.discarded_expression = Some(unwrap_expression(&statement.expression).span());
@@ -134,7 +136,7 @@ impl<'a, 's> Visit<'a> for Check<'s> {
                 Some(MESSAGE)
             } else if is_foreign_watch(call) {
                 Some(WATCH_MESSAGE)
-            } else if is_store_effect(call) {
+            } else if is_store_effect(call, &self.origins, self.semantic) {
                 Some(STORE_EFFECT_MESSAGE)
             } else {
                 None
@@ -169,6 +171,7 @@ pub(in crate::rules) fn check_with_semantic<'a>(
     let mut check = Check {
         source,
         semantic,
+        origins: Origins::from_program(program),
         diagnostics: Vec::new(),
         discarded_expression: None,
     };
@@ -388,6 +391,19 @@ mod tests {
         assert!(diagnose(source, check)[0]
             .message
             .contains("storeEffect's disposer"));
+    }
+
+    #[test]
+    fn a_discarded_renamed_store_effect_is_reported() {
+        let source = concat!(
+            "import {storeEffect as follow} from '@react-carburetor/core';\n",
+            "import {storeEffect as foreign} from 'another-library';\n",
+            "follow(store, selectTitle, showTitle);\n",
+            "foreign(store, selectTitle, showTitle);\n",
+            "const stop = follow(total, showTotal);\n",
+        );
+
+        assert_eq!(lines(&diagnose(source, check)), [3]);
     }
 
     #[test]

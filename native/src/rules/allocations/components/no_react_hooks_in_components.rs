@@ -14,9 +14,10 @@ use oxc_syntax::scope::ScopeFlags;
 use crate::rules::report;
 use crate::rules::support::bases::Bases;
 use crate::rules::support::closures::{build_semantic, is_component_class};
+use crate::rules::support::names::origins::Origins;
 use crate::{Diagnostic, Source};
 
-use super::hook_bindings::{is_hook_name, may_hold_hooks, HookBindings};
+use super::hook_bindings::{is_hook_name, may_hold_hooks};
 use crate::config::{HookPolicy, SAME_FILE};
 
 /// The rule's public diagnostic id.
@@ -67,7 +68,7 @@ struct Check<'a, 's> {
     source: &'s Source<'s>,
     semantic: &'s Semantic<'a>,
     bases: &'s Bases,
-    bindings: HookBindings<'a>,
+    bindings: Origins<'a>,
     policy: &'s HookPolicy<'s>,
     diagnostics: Vec<Diagnostic>,
 }
@@ -219,7 +220,7 @@ pub(in crate::rules) fn check_with_semantic<'a>(
         source,
         semantic,
         bases,
-        bindings: HookBindings::from_program(program),
+        bindings: Origins::from_program(program),
         policy,
         diagnostics: Vec::new(),
     };
