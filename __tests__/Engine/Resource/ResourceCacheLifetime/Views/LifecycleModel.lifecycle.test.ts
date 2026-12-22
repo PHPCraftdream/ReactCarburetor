@@ -8,7 +8,7 @@ import {TestCache} from '../../ResourceCache/Helpers/TestCache';
 /*
  * A seeded walk over the operations of the cache, including operations run from inside an abort listener or
  * a subscriber, over writable, deeply frozen and re-read states. The invariants of the request lifecycle hold
- * after every step, every answer is the last one published for its key, and at the end every handle has
+ * after every step, every key holds exactly the last answer published for it, and at the end every handle has
  * settled. One group runs the operations whose cancellations the cache settles itself, with loaders that
  * never answer a cancelled request.
  */
@@ -47,6 +47,8 @@ interface ICall {
     value: string;
     signal: AbortSignal;
     settled: boolean;
+    /** The key whose abort listener started this call, if one did. */
+    during: string | undefined;
     resolve: (value: string) => void;
     reject: (error: unknown) => void;
 }
@@ -83,7 +85,10 @@ const walk = async (
     let onAbort: (() => void) | undefined;
     let onPublish: (() => void) | undefined;
     let sequence = 0;
-    let insideAbort = 0;
+    /** The key whose abort listener is running. */
+    let aborting: string | undefined;
+    /** The keys answered from inside an abort listener, in order. */
+    const answeredByListeners: string[] = [];
 
     const fail = (message: string): void => { problem ??= message; };
     const react = (reaction: (() => void) | undefined): void => {
@@ -96,15 +101,18 @@ const walk = async (
     };
 
     const cache = new TestCache<string, string>((key, signal) => new Promise<string>((resolve, reject) => {
-        calls.push({key, signal, resolve, reject, value: `${key}:load-${++sequence}`, settled: false});
+        const value = `${key}:load-${++sequence}`;
+
+        calls.push({key, signal, resolve, reject, value, settled: false, during: aborting});
         signal.addEventListener('abort', () => {
             const reaction = onAbort;
             onAbort = undefined;
-            insideAbort++;
+            const outer = aborting;
+            aborting = key;
             try {
                 react(reaction);
             } finally {
-                insideAbort--;
+                aborting = outer;
             }
         });
     }), {ttl: Infinity});
@@ -141,7 +149,7 @@ const walk = async (
 
     /** Installs a state from outside, which an abort listener may not do: what it installs is its own. */
     const install = (state: ReturnType<typeof cache.snapshot>): void => {
-        if (insideAbort === 0) cache.setData(state);
+        if (aborting === undefined) cache.setData(state);
     };
     const reload = (): void => {
         const state = JSON.parse(JSON.stringify(cache.getData())) as ReturnType<typeof cache.snapshot>;
@@ -155,20 +163,37 @@ const walk = async (
         const value = `${key}:set-${++sequence}`;
 
         expected.set(key, value);
+        if (aborting !== undefined) answeredByListeners.push(key);
 
         return value;
     };
 
     const dataOf = (key: string): string | undefined => cache.getData().entries[cache.exposeKeyOf(key)]?.data;
-    /** Runs a removal of `keys`: an abort listener that restarts one of them keeps its entry and answer. */
+    /**
+     * Runs a removal of `keys`. What the model keeps of them follows from what ran, not from what the cache
+     * holds: a key its own abort listener restarted keeps its answer, any other is gone, with whatever a
+     * listener answered for it. Only for `clear` does that last part depend on the order of removal, so there
+     * the cache is asked whether the answer is still in place.
+     */
     const removing = (keys: readonly string[], remove: () => void): void => {
         const before = keys.map(key => expected.get(key));
+        const started = calls.length;
+        const answered = answeredByListeners.length;
 
         keys.forEach(key => expected.delete(key));
         remove();
         keys.forEach((key, index) => {
+            const restarted = calls.slice(started).some(
+                call => call.key === key && call.during === key && !call.signal.aborted
+            );
             const data = before[index];
-            if (data !== undefined && !expected.has(key) && dataOf(key) === data) expected.set(key, data);
+
+            if (restarted) {
+                if (data !== undefined && !expected.has(key)) expected.set(key, data);
+            } else if (answeredByListeners.indexOf(key, answered) !== -1
+                && (keys.length === 1 || dataOf(key) === undefined)) {
+                expected.delete(key);
+            }
         });
     };
 
@@ -210,6 +235,8 @@ const walk = async (
                     const data = dataOf(name);
                     if (data === undefined) expected.delete(name);
                     else expected.set(name, data);
+                    // Restored from inside an abort listener, the removal around it may still take it away.
+                    if (aborting !== undefined) answeredByListeners.push(name);
                 }
             }),
         ]);
@@ -225,6 +252,7 @@ const walk = async (
 
             if (!entry) {
                 if (requested) fail('a request without an entry');
+                if (expected.has(key)) fail('a published answer vanished with its entry');
                 continue;
             }
             const loading = entry.status === EResourceStatus.Pending || entry.refreshing;
@@ -237,7 +265,7 @@ const walk = async (
                 || entry.isSuccess !== flags.isSuccess || entry.isError !== flags.isError) {
                 fail('status flags disagree with the status');
             }
-            if (entry.data !== undefined && entry.data !== expected.get(key)) {
+            if (entry.data !== expected.get(key)) {
                 fail('an entry holds an answer other than the last one published for its key');
             }
         }
@@ -312,7 +340,9 @@ const walk = async (
         const answerable = (call: ICall): boolean => !call.settled && !(ignoring && call.signal.aborted);
 
         for (let round = 0; round < 10 && problem === undefined; round++) {
-            for (const call of calls.filter(answerable)) await settle(call, false);
+            const open = calls.filter(answerable);
+            if (round > 0 && open.length === 0) break;
+            for (const call of open) await settle(call, false);
             await flush();
             check();
         }
