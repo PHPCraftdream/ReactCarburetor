@@ -6,9 +6,11 @@ import {isCacheSupersededError} from '@/Carburetor/Resource/Cache/Reader/isCache
 import {TestCache} from '../../ResourceCache/Helpers/TestCache';
 
 /*
- * A seeded walk over the operations of the cache, including operations run from inside an abort
- * listener or a subscriber, over a writable and a deeply frozen state. The invariants of the request
- * lifecycle hold after every step, and at the end every handle has settled.
+ * A seeded walk over the operations of the cache, including operations run from inside an abort listener or
+ * a subscriber, over writable, deeply frozen and re-read states. The invariants of the request lifecycle hold
+ * after every step, every answer is the last one published for its key, and at the end every handle has
+ * settled. One group runs the operations whose cancellations the cache settles itself, with loaders that
+ * never answer a cancelled request.
  */
 
 const KEYS = ['a', 'b', 'c'];
@@ -57,26 +59,35 @@ interface IHandle {
     rejection?: {reason: unknown};
 }
 
-/** Runs one seeded walk and describes the first invariant it broke, if it broke one. */
-const walk = async (seed: number, steps: number): Promise<{problem: string; history: string} | undefined> => {
+/** How a state may arrive from outside: as it is, or closed to new fields. */
+const CLOSERS: Array<(value: object) => unknown> = [value => value, Object.preventExtensions, Object.seal];
+
+/**
+ * Runs one seeded walk and describes the first invariant it broke, if it broke one.
+ *
+ * @param ignoring - cancelled loaders never answer, and only the operations that settle what they cancel run.
+ */
+const walk = async (
+    seed: number, steps: number, ignoring: boolean
+): Promise<{problem: string; history: string} | undefined> => {
     const rng = makeRng(seed);
     const pick = <V>(items: readonly V[]): V => items[Math.floor(rng() * items.length)];
     const calls: ICall[] = [];
     const handles: IHandle[] = [];
     const history: string[] = [];
-    /** Values a cancelled request was answered with: the cache must never hold one. */
-    const forbidden = new Set<string>();
+    /** The last answer published for each key, kept apart from the cache. */
+    const expected = new Map<string, string>();
+    /** The keys an operation run from a callback may have changed since the current settlement began. */
+    const touched = new Set<string>();
     let problem: string | undefined;
     let onAbort: (() => void) | undefined;
     let onPublish: (() => void) | undefined;
-    let reactions = 0;
     let sequence = 0;
     let insideAbort = 0;
 
     const fail = (message: string): void => { problem ??= message; };
     const react = (reaction: (() => void) | undefined): void => {
         if (!reaction) return;
-        reactions++;
         try {
             reaction();
         } catch (error: unknown) {
@@ -128,28 +139,79 @@ const walk = async (seed: number, steps: number): Promise<{problem: string; hist
         }
     };
 
+    /** Installs a state from outside, which an abort listener may not do: what it installs is its own. */
+    const install = (state: ReturnType<typeof cache.snapshot>): void => {
+        if (insideAbort === 0) cache.setData(state);
+    };
+    const reload = (): void => {
+        const state = JSON.parse(JSON.stringify(cache.getData())) as ReturnType<typeof cache.snapshot>;
+        const close = pick(CLOSERS);
+
+        Object.values(state.entries).forEach(close);
+        close(state.entries);
+        install(state);
+    };
+    const answer = (key: string): string => {
+        const value = `${key}:set-${++sequence}`;
+
+        expected.set(key, value);
+
+        return value;
+    };
+
+    const dataOf = (key: string): string | undefined => cache.getData().entries[cache.exposeKeyOf(key)]?.data;
+    /** Runs a removal of `keys`: an abort listener that restarts one of them keeps its entry and answer. */
+    const removing = (keys: readonly string[], remove: () => void): void => {
+        const before = keys.map(key => expected.get(key));
+
+        keys.forEach(key => expected.delete(key));
+        remove();
+        keys.forEach((key, index) => {
+            const data = before[index];
+            if (data !== undefined && !expected.has(key) && dataOf(key) === data) expected.set(key, data);
+        });
+    };
+
     const operation = (): {name: string; apply: () => void} => {
         const key = pick(KEYS);
-        const load = {name: `load ${key}`, apply: (): void => track(`load ${key}`, cache.load(key))};
-        const refresh = {name: `refresh ${key}`, apply: (): void => track(`refresh ${key}`, cache.refresh(key))};
+        /** An operation that may change what is under `keys`, `*` meaning every key. */
+        const changing = (name: string, keys: string, apply: () => void) => ({name, apply: (): void => {
+            touched.add(keys);
+            apply();
+        }});
+        const load = changing(`load ${key}`, key, () => track(`load ${key}`, cache.load(key)));
+        const refresh = changing(`refresh ${key}`, key, () => track(`refresh ${key}`, cache.refresh(key)));
+        const settling = [
+            load, load, load, refresh, refresh, refresh,
+            changing(`suspend ${key}`, key, () => suspend(key)),
+            changing(`setAnswer ${key}`, key, () => cache.setAnswer([key], answer(key))),
+            changing(`updateAnswer ${key}`, key, () => cache.updateAnswer(
+                [key], previous => previous === undefined ? undefined : answer(key)
+            )),
+            changing(`invalidate ${key}`, key, () => cache.invalidate(key)),
+            changing('invalidateAll', '*', () => cache.invalidateAll()),
+            changing('invalidateWhere', '*', () => cache.invalidateWhere(() => rng() < 0.5)),
+            changing('clear', '*', () => removing(KEYS, () => cache.clear())),
+            {name: 'freeze', apply: (): void => install(deepFreeze(cache.snapshot()))},
+            {name: 'reload', apply: reload},
+        ];
+        if (ignoring) return pick(settling);
 
         return pick([
-            load, load, load, refresh, refresh, refresh,
-            {name: `suspend ${key}`, apply: (): void => suspend(key)},
-            {name: `setAnswer ${key}`, apply: (): void => cache.setAnswer([key], `${key}:set-${++sequence}`)},
-            {name: `abort ${key}`, apply: (): void => cache.abort(key)},
-            {name: 'abortAll', apply: (): void => cache.abortAll()},
-            {name: `invalidate ${key}`, apply: (): void => cache.invalidate(key)},
-            {name: 'invalidateAll', apply: (): void => cache.invalidateAll()},
-            {name: `forget ${key}`, apply: (): void => cache.forget(key)},
-            {name: 'clear', apply: (): void => cache.clear()},
-            {name: 'freeze', apply: (): void => {
-                // An abort listener that replaces the whole state owns what it installed, loading claims
-                // included: the cache normalizes nothing in it.
-                if (insideAbort === 0) cache.setData(deepFreeze(cache.snapshot()));
-            }},
+            ...settling,
+            changing(`abort ${key}`, key, () => cache.abort(key)),
+            changing('abortAll', '*', () => cache.abortAll()),
+            changing(`forget ${key}`, key, () => removing([key], () => cache.forget(key))),
             {name: 'save', apply: (): void => { saved = cache.snapshot(); }},
-            {name: 'restore', apply: (): void => cache.restore(saved)},
+            changing('restore', '*', () => {
+                cache.restore(saved);
+                // What a restore installs is its own contract, tested apart: follow it.
+                for (const name of KEYS) {
+                    const data = dataOf(name);
+                    if (data === undefined) expected.delete(name);
+                    else expected.set(name, data);
+                }
+            }),
         ]);
     };
 
@@ -175,8 +237,8 @@ const walk = async (seed: number, steps: number): Promise<{problem: string; hist
                 || entry.isSuccess !== flags.isSuccess || entry.isError !== flags.isError) {
                 fail('status flags disagree with the status');
             }
-            if (entry.data !== undefined && (!entry.data.startsWith(`${key}:`) || forbidden.has(entry.data))) {
-                fail('an entry holds the answer of a cancelled request or of another key');
+            if (entry.data !== undefined && entry.data !== expected.get(key)) {
+                fail('an entry holds an answer other than the last one published for its key');
             }
         }
         const counted = (cache as unknown as {[R.eviction]: {count: number}})[R.eviction].count;
@@ -185,16 +247,17 @@ const walk = async (seed: number, steps: number): Promise<{problem: string; hist
 
     const settle = async (call: ICall, failing: boolean): Promise<void> => {
         const current = !call.signal.aborted;
-        const before = reactions;
         const message = `loader failed ${++sequence}`;
 
-        if (!current) forbidden.add(call.value);
+        touched.clear();
+        // Set before the outcome arrives: an operation run by its publication answers after it.
+        if (current && !failing) expected.set(call.key, call.value);
         call.settled = true;
         if (failing) call.reject(new Error(message));
         else call.resolve(call.value);
         await flush();
 
-        if (current && reactions === before) {
+        if (current && !touched.has(call.key) && !touched.has('*')) {
             const entry = cache.getData().entries[cache.exposeKeyOf(call.key)];
             const published = failing ? entry?.error === message : entry?.data === call.value;
             if (!published) fail(`the outcome of the current request was not published (failing: ${failing})`);
@@ -203,7 +266,7 @@ const walk = async (seed: number, steps: number): Promise<{problem: string; hist
 
     const step = async (): Promise<void> => {
         const roll = Math.floor(rng() * 10);
-        const open = calls.filter(call => !call.settled);
+        const open = calls.filter(call => !call.settled && !(ignoring && call.signal.aborted));
 
         if (roll < 3 && open.length > 0) {
             const call = pick(open);
@@ -246,8 +309,10 @@ const walk = async (seed: number, steps: number): Promise<{problem: string; hist
 
         onAbort = undefined;
         onPublish = undefined;
+        const answerable = (call: ICall): boolean => !call.settled && !(ignoring && call.signal.aborted);
+
         for (let round = 0; round < 10 && problem === undefined; round++) {
-            for (const call of calls.filter(item => !item.settled)) await settle(call, false);
+            for (const call of calls.filter(answerable)) await settle(call, false);
             await flush();
             check();
         }
@@ -265,18 +330,26 @@ const walk = async (seed: number, steps: number): Promise<{problem: string; hist
     return problem === undefined ? undefined : {problem, history: history.join(' | ')};
 };
 
-describe('ResourceCache request lifecycle, walked at random', () => {
-    test('keeps its invariants after every step and settles every handle', async () => {
-        /** The first walk that broke each invariant. */
-        const broken = new Map<string, string>();
+/** Walks the seeds and returns the first walk that broke each invariant. */
+const firstBreaks = async (ignoring: boolean): Promise<string[]> => {
+    const broken = new Map<string, string>();
 
-        for (let seed = 1; seed <= 400 && broken.size < 6; seed++) {
-            const failure = await walk(seed, 40);
-            if (failure && !broken.has(failure.problem)) {
-                broken.set(failure.problem, `seed ${seed}: ${failure.problem} [after: ${failure.history}]`);
-            }
+    for (let seed = 1; seed <= 300 && broken.size < 6; seed++) {
+        const failure = await walk(seed, 40, ignoring);
+        if (failure && !broken.has(failure.problem)) {
+            broken.set(failure.problem, `seed ${seed}: ${failure.problem} [after: ${failure.history}]`);
         }
+    }
 
-        expect([...broken.values()]).toEqual([]);
+    return [...broken.values()];
+};
+
+describe('ResourceCache request lifecycle, walked at random', () => {
+    test('keeps its invariants over every operation and settles every handle', async () => {
+        expect(await firstBreaks(false)).toEqual([]);
+    }, 120000);
+
+    test('settles what it cancels itself when a cancelled loader never answers', async () => {
+        expect(await firstBreaks(true)).toEqual([]);
     }, 120000);
 });
