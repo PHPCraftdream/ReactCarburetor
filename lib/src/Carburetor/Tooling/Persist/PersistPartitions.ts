@@ -3,6 +3,9 @@ import {ICarburetor} from "../../Models/Store";
 import {IPersistDisposer, IStorageLike, IPersistOptions} from "../../Models/Tooling";
 import {storeLifecycle} from "../../Store/Diagnostics/Internal/StoreLifecycle";
 import {joinPath} from "../../Store/Paths/joinPath";
+import {getUid} from "../../Store/Utils/getUid";
+import {releaseEach} from "../../Store/Diagnostics/Failures/releaseEach";
+import {reportRecoveryFailure} from "../../Store/Diagnostics/Failures/reportRecoveryFailure";
 import {CARBURETOR_PERSIST_DRAIN} from "../../Store/Utils/Models";
 import {discardStored} from "./DiscardStored";
 import {readFallback} from "./ReadFallback";
@@ -198,6 +201,8 @@ export const persistPartitions = <T extends object>(
      * @param branch - the partition the notification named.
      */
     const writeBranch = (branch: string): void => {
+        // A registration that refused to end keeps notifying: nothing is written after the disposer.
+        if (disposed) return;
         if (!sealed) {
             sealed = true;
             partitions.forEach(writeBranchDirect);
@@ -267,14 +272,30 @@ export const persistPartitions = <T extends object>(
     })[CARBURETOR_PERSIST_DRAIN] ??= new Set<() => void>());
     const drain = (): void => dispatch(true);
     drains?.add(drain);
-    const ids = partitions.map((branch: string) =>
-        carburetor.subscribe(
-            coalesce === false ? () => writeBranch(branch) : () => markDirty(branch),
-            // Writes are recorded under the escaped path (`a~b` is `a~0b`), so the subscription
-            // names the branch the way the engine does; the storage key keeps the name as given.
-            {reads: new Set([joinPath('', branch)])}
-        )
-    );
+    const ids: string[] = [];
+    // The id is chosen here, so a registration the source made before throwing is known too.
+    let attempted = '';
+    try {
+        for (const branch of partitions) {
+            attempted = getUid();
+            ids.push(carburetor.subscribe(
+                coalesce === false ? () => writeBranch(branch) : () => markDirty(branch),
+                // Writes are recorded under the escaped path (`a~b` is `a~0b`), so the subscription
+                // names the branch the way the engine does; the storage key keeps the name as given.
+                {id: attempted, reads: new Set([joinPath('', branch)])}
+            ));
+        }
+    } catch (error: unknown) {
+        // No disposer reaches the caller: what was attached ends here, and nothing more is written.
+        disposed = true;
+        drains?.delete(drain);
+        try {
+            releaseEach([...ids, attempted], (id: string) => carburetor.unsubscribe(id));
+        } catch (recovery: unknown) {
+            reportRecoveryFailure(recovery, 'persist');
+        }
+        throw error;
+    }
     // Undelivered or cancelled publications leave the storage behind; reconcile every
     // branch — identical ones skip their write, so this is cheap and exact. Failed
     // partitions are retried here even without new changes.
@@ -301,8 +322,12 @@ export const persistPartitions = <T extends object>(
     const stop = ((): void => {
         release();
         drains?.delete(drain);
-        ids.forEach(id => carburetor.unsubscribe(id));
-        close();
+        // The last write goes out even when a registration refuses to end.
+        try {
+            releaseEach(ids, (id: string) => carburetor.unsubscribe(id));
+        } finally {
+            close();
+        }
     }) as IPersistDisposer;
     stop.flush = settle;
     return stop;

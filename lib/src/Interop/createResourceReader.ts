@@ -197,12 +197,15 @@ export const createResourceReader = <T, TArgs extends TResourceArgs, R>(
     };
     const install = (): void => {
         if (!notify || !committed) return;
+        // The source's code runs below and may release the reader, or attach it anew.
+        const started = generation;
         if (active && sameReads(active.reads, committed.reads)) {
             committed.reads = active.reads;
         } else {
             // Failed attachment leaves the old subscription and its proof owner authoritative.
             const reads = committed.reads;
             const requestedId = getUid();
+            const before = active;
             let id: string;
             installing = true;
             try {
@@ -218,31 +221,40 @@ export const createResourceReader = <T, TArgs extends TResourceArgs, R>(
             } finally {
                 installing = false;
             }
-            const previous = active;
+            // Released, or attached again, inside subscribe: nobody would ever end this registration.
+            if (started !== generation || active !== before) {
+                source.unsubscribe(id);
+                return;
+            }
             active = {id, reads};
-            if (previous) source.unsubscribe(previous.id);
+            if (before) source.unsubscribe(before.id);
+            if (started !== generation || !committed) return;
         }
         if (committed.copies !== undefined && committed.raw !== undefined && committed.branchPath !== undefined) {
             (targets ??= new TargetsHold()).sync(source);
         } else targets?.sync(undefined);
     };
     const refresh = (): boolean => {
-        if (!committed) return false;
         // Attachment may publish synchronously, even without delivering its callback. Recheck
         // after each new attachment; an unchanged filed set takes install's no-churn fast path.
-        do {
+        while (committed) {
             const previous = committed;
             const next = evaluate(
                 previous.args, source.resolve(...previous.args), previous.select, previous.isEqual, previous, true
             );
-            committed = next;
-            try {
-                install();
-            } catch (error) {
-                committed = previous;
-                throw error;
+            // The source's and the selector's code ran: a reader released or committed anew stays so.
+            if (committed === previous) {
+                committed = next;
+                try {
+                    install();
+                } catch (error) {
+                    if (committed === next) committed = previous;
+                    throw error;
+                }
             }
-        } while (active && source.getVersion() !== committed.version);
+            if (!active || !committed || source.getVersion() === committed.version) break;
+        }
+        if (!committed) return false;
         const changed = token !== committed.token;
         token = committed.token;
         return changed;
@@ -288,17 +300,20 @@ export const createResourceReader = <T, TArgs extends TResourceArgs, R>(
                 || committed.isEqual !== candidate.isEqual ? candidate.token : token;
         },
         commit(candidate: IObservation<T, TArgs, R>): void {
+            const started = generation;
             // Resolve/capture can throw. Finish the drift recheck before publishing any ownership.
             const next = evaluate(candidate.args, source.resolve(...candidate.args),
                 candidate.select, candidate.isEqual, candidate);
+            if (started !== generation) return;
             const previous = committed;
             committed = next;
             try {
                 install();
             } catch (error) {
-                committed = previous;
+                if (committed === next) committed = previous;
                 throw error;
             }
+            if (started !== generation) return;
             cached = undefined;
             token = next.token;
             // In subscribe-before-layout order this is the first attachment. Do not publish the

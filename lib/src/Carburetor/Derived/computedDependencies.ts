@@ -6,6 +6,11 @@ import {updateWave} from '../Store/Scheduling/UpdateWaveInstance';
 import {IDependency, IActiveReadSlot} from './Models';
 import {ILeafVersion} from './Freshness/Models';
 import {leafWatermarks} from './reporting/leafWatermarks';
+import {diagnostics} from '../Store/Diagnostics/DiagnosticsInstance';
+import {describeFailure} from '../Store/Diagnostics/Failures/describeFailure';
+import {reportIsolated} from '../Store/Diagnostics/Failures/reportIsolated';
+
+declare const process: {env: {NODE_ENV?: string}};
 
 /** Flattened native metadata shared across module copies. */
 interface IVersion {
@@ -110,6 +115,23 @@ export const computedDependencies = {
         if (bridge.subscribers.size === 0) {
             bridges.delete(source);
             source.unsubscribe(bridge.id);
+        }
+    },
+    /** Lets a retired edge go. The new set of dependencies stands either way, so a failure is reported
+     * rather than thrown into the evaluation that retired it.
+     *
+     * @param source - dependency source.
+     * @param id - dependent subscription identity.
+     */
+    retire(source: ICarburetorSubscription, id: string): void {
+        try {
+            this.unsubscribe(source, id);
+        } catch (error: unknown) {
+            diagnostics.reportFailure(error, 'teardown');
+            if (process.env.NODE_ENV !== 'production') {
+                reportIsolated('a computed could not let go of a source it no longer reads: '
+                    + describeFailure(error));
+            }
         }
     },
     /** Finds only an own dependency, even for hostile public source ids.

@@ -21,6 +21,7 @@ import {computedDependencies} from "./computedDependencies";
 import {watchComputed} from "./watchComputed";
 import {C, IDependency, IActiveReadSlot, IAnnouncement, IComputedSubscriber} from "./Models";
 import {PersistentViews} from "../Store/Tracking/Observation/PersistentViewCache";
+import {releaseEach} from "../Store/Diagnostics/Failures/releaseEach";
 
 // See DevelopmentFlag.ts: the literal member expression is what bundlers substitute.
 declare const process: {env: {NODE_ENV?: string}};
@@ -350,7 +351,7 @@ export class Computed<R> implements IComputed<R> {
                     next.observed = previous.observed;
                     next.previous = undefined;
                 } else if (previous.observed) {
-                    computedDependencies.unsubscribe(previous.source, this[C.uid]);
+                    computedDependencies.retire(previous.source, this[C.uid]);
                 }
             }
             this[C.dependencies] = collected;
@@ -390,7 +391,7 @@ export class Computed<R> implements IComputed<R> {
             const previous = this[C.dependencies][cuid];
             previous.published = false;
             if (previous.observed && previous.source !== computedDependencies.ownDependency(collected, cuid)?.source) {
-                computedDependencies.unsubscribe(previous.source, this[C.uid]);
+                computedDependencies.retire(previous.source, this[C.uid]);
             }
         }
         for (const cuid of Object.keys(collected)) {
@@ -449,7 +450,7 @@ export class Computed<R> implements IComputed<R> {
         }
         // Only weak recorder filing survives. Clear before teardown can rejoin and adopt slots.
         this[C.activeReads].clear();
-        Object.keys(released).forEach((cuid: string) => {
+        releaseEach(Object.keys(released), (cuid: string) => {
             const dependency = released[cuid];
             dependency.published = false;
             const adopted = computedDependencies.ownDependency(this[C.dependencies], cuid);

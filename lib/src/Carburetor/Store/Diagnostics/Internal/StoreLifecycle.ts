@@ -64,11 +64,11 @@ class StoreLifecycle {
      * @param clock - optional test clock to associate with the store
      */
     public useClock(store: object, clock: ITestClock | undefined): void {
-        if (!clock) return;
-        const state = this.table.states.get(store);
-        if (state?.clock === clock) return;
+        if (!clock || this.table.states.get(store)?.clock === clock) return;
         // Continuous across the attach: what `now` answers right now stays what it answers next.
         const origin = this.now(store) - clock.now();
+        // The clocks are the caller's code and may have disposed the store: its state is read after them.
+        const state = this.table.states.get(store);
         if (state?.clock === undefined) this.table.clockedStores++;
         if (!state) {
             this.table.states.set(store, {disposed: false, clock, origin});
@@ -217,6 +217,11 @@ class StoreLifecycle {
         } else {
             entry.startedAt = Date.now();
             entry.globalId = setTimeout(callback, ms);
+        }
+        // The clock is the caller's: reading it or scheduling on it may have disposed the store.
+        if (state.disposed) {
+            this.cancelEntry(entry);
+            return noop;
         }
         timers.add(entry);
         return (): void => { this.cancelEntry(entry); timers.delete(entry); };

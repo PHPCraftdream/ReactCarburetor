@@ -3,6 +3,8 @@ import {ICarburetor} from "../Models/Store";
 import {IPersistDisposer, IPersistOptions} from "../Models/Tooling";
 import {storeLifecycle} from '../Store/Diagnostics/Internal/StoreLifecycle';
 import {CARBURETOR_PERSIST_DRAIN} from '../Store/Utils/Models';
+import {getUid} from '../Store/Utils/getUid';
+import {reportRecoveryFailure} from '../Store/Diagnostics/Failures/reportRecoveryFailure';
 import {discardStored} from './Persist/DiscardStored';
 import {mergeSaved} from './Persist/MergeSaved';
 import {persistPartitions} from './Persist/PersistPartitions';
@@ -288,12 +290,34 @@ export const persist = <T extends object>(
         }
     };
 
+    /** Subscribes under an id chosen here: a registration made before the source threw is let go of,
+     * since no disposer reaches the caller.
+     *
+     * @param callback - woken on every write.
+     * @param abandon - ends what this call of persist() had already set up.
+     */
+    const attach = (callback: () => void, abandon: () => void): string => {
+        const id = getUid();
+        try {
+            return carburetor.subscribe(callback, {id});
+        } catch (error: unknown) {
+            abandon();
+            try {
+                carburetor.unsubscribe(id);
+            } catch (recovery: unknown) {
+                reportRecoveryFailure(recovery, 'persist');
+            }
+            throw error;
+        }
+    };
+
     // persist() needs "every write" — subscribe with no `reads` is the engine's own way to say
     // that, cheaper than a watch(select, onChange) whose selector would have to read (and diff)
     // the whole tree to notice anything.
     if (coalesce === false) {
-        const id = carburetor.subscribe(write);
         let closed = false;
+        // Guarded: a registration that refuses to end keeps notifying, and nothing is written after close.
+        const id = attach(() => { if (!closed) write(); }, () => { closed = true; });
         // The disposer and store disposal both end here, once: a notification a deferring
         // scheduler or a transaction had not delivered yet is written out as drift.
         const close = (): void => {
@@ -306,8 +330,12 @@ export const persist = <T extends object>(
         const release = storeLifecycle.onDispose(carburetor, close);
         const stop = ((): void => {
             release();
-            carburetor.unsubscribe(id);
-            close();
+            // The last write goes out even when the registration refuses to end.
+            try {
+                carburetor.unsubscribe(id);
+            } finally {
+                close();
+            }
         }) as IPersistDisposer;
         stop.flush = (): void => {
             if (!closed && carburetor.getVersion() !== lastSeenVersion) {
@@ -376,19 +404,26 @@ export const persist = <T extends object>(
     })[CARBURETOR_PERSIST_DRAIN] ??= new Set<() => void>());
     const drain = (): void => flush(true);
     drains.add(drain);
-    const id = carburetor.subscribe(() => {
-        if (pending) {
+    const id = attach(() => {
+        if (pending || closed) {
             return;
         }
         pending = true;
         queueMicrotask(() => flush());
+    }, () => {
+        closed = true;
+        drains.delete(drain);
     });
     const release = storeLifecycle.onDispose(carburetor, close);
     const stop = ((): void => {
         release();
         drains.delete(drain);
-        carburetor.unsubscribe(id);
-        close();
+        // The held-back write goes out even when the registration refuses to end.
+        try {
+            carburetor.unsubscribe(id);
+        } finally {
+            close();
+        }
     }) as IPersistDisposer;
     stop.flush = settle;
     return stop;
