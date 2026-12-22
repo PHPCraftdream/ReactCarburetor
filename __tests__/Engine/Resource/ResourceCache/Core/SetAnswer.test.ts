@@ -190,6 +190,49 @@ describe('ResourceCache.setAnswer', () => {
         expect(cache[R.eviction].lastUsed.has('"b"')).toBe(false);
     });
 
+    /** A locked cache whose subscriber writes another answer while the next publication fails. */
+    const refusingWith = (lock: (entries: Record<string, object>) => void, write: (cache: RefusingCache) => void) => {
+        const cache = new RefusingCache(() => new Promise<IUser>(() => undefined));
+
+        cache.setAnswer(['a'], ann);
+        cache.setAnswer(['c'], ann);
+        const {entries} = cache.snapshot();
+        lock(entries);
+        cache.setData({entries});
+        let written = false;
+
+        cache.subscribe(() => {
+            if (written) return;
+            written = true;
+            write(cache);
+        });
+        cache.refuses = true;
+
+        return cache;
+    };
+
+    test('a refused load keeps what a subscriber wrote to another key meanwhile', () => {
+        const cache = refusingWith(
+            entries => { Object.preventExtensions(entries); },
+            target => target.setAnswer(['a'], bob)
+        );
+
+        expect(() => cache.load('b')).toThrow('publication refused');
+        expect(cache.getEntry('a').data).toEqual(bob);
+        expect(Object.keys(cache.getData().entries)).toEqual(['"a"', '"c"']);
+    });
+
+    test('a refused refresh of a locked answer takes back only its own mark', () => {
+        const cache = refusingWith(
+            entries => { Object.values(entries).forEach(entry => Object.freeze(entry)); },
+            target => target.setAnswer(['c'], bob)
+        );
+
+        expect(() => cache.refresh('a')).toThrow('publication refused');
+        expect(cache.getEntry('a')).toMatchObject({status: EResourceStatus.Success, data: ann, refreshing: false});
+        expect(cache.getEntry('c').data).toEqual(bob);
+    });
+
     test('a function builds the answer from the current one', () => {
         const {cache} = makeCache();
         const seen: unknown[] = [];

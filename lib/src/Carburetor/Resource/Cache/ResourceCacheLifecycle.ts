@@ -14,6 +14,7 @@ import {dropEventArgs} from "../Slot/dropEventArgs";
 import {createCacheSupersededError} from "../Slot/createCacheSupersededError";
 import {getInitialCacheEntry} from "./State/getInitialCacheEntry";
 import {prepareCacheRequest} from "./State/prepareCacheRequest";
+import {entryCopies} from "./State/Mutation/entryCopies";
 import {ICacheRequest, ICacheRuntime} from "./State/Runtime/Models";
 import {ResourceCacheState} from "./State/Runtime/ResourceCacheState";
 import {trimCacheRuntime} from "./State/Runtime/Registry";
@@ -240,15 +241,19 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
         // Any reentrant start from an abort listener then joins this already-registered request.
         superseded?.controller.abort();
         if (storeLifecycle.isDisposed(this)) {
+            // As the single-slot resource does: whoever waited for the cancelled request is let go.
+            if (superseded) this[R.adopt](superseded, Promise.resolve());
             runtime.request = undefined;
             void promise.catch(noop);
             rejectRequest(new Error('Carburetor: store has been disposed'));
             return promise;
         }
+        // From here on every way out settles this request, so its predecessor's awaiters are handed to it now:
+        // a loader may ignore the abort signal and never settle on its own.
+        if (superseded) this[R.adopt](superseded, promise);
         // An abort listener may have taken the key over: answered, forgot, aborted or restarted it. What it
         // did stands, and this request is superseded before its loader started.
         if (!this[R.isCurrent](key, request)) {
-            if (superseded) this[R.adopt](superseded, promise);
             rejectRequest(createCacheSupersededError(this, promise));
             return promise;
         }
@@ -261,14 +266,17 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
             } catch (error: unknown) {
                 void promise.catch(noop);
                 rejectRequest(error);
-                this[R.abortKey](key);
+                try {
+                    this[R.abortKey](key);
+                } catch {
+                    // A state that cannot be copied may not be writable either; keep the preparation failure.
+                }
                 throw error;
             }
         }
-        const prior = this.data;
+        const written = prepared ? prepared.entries[key] : entry;
         const priorStatus = entry?.status;
         const priorError = entry?.error;
-        const priorRefreshing = entry?.refreshing;
         try {
             this[R.markLoading](key, deferNotification, entry, prepared, request);
             if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
@@ -279,20 +287,20 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
                 controller.abort();
                 if (!this[R.hasRequest](key)) {
                     try {
-                        if (prepared && this.data === prepared) {
-                            this[R.installState](prior, {
-                                origin: 'operational', owner: request, representation: 'owned-operational',
-                            });
-                        } else if (!prepared && this.data === prior && !entry &&
-                            this.data.entries[key]?.status === EResourceStatus.Pending) {
-                            this[R.removeEntries]([key], false);
-                        } else if (!prepared && this.data === prior && entry &&
-                            this.data.entries[key] === entry) {
+                        // Undo this request's own write only: a subscriber may have written to the cache while
+                        // the Pending state was published, and that stays.
+                        const current = this.data.entries[key];
+                        if (!entry) {
+                            if (current?.status === EResourceStatus.Pending) this[R.removeEntries]([key], false);
+                        } else if (current && entryCopies.holdSame(current, written as IResourceEntry<T>)) {
                             try {
-                                const current = writableEntry(this.data, this.draft, key, entry);
-                                applyResourceStatus(current(), priorStatus as EResourceStatus);
-                                current().error = priorError;
-                                current().refreshing = priorRefreshing as boolean;
+                                // No request is left for the key, so the entry claims none: a cancelled
+                                // predecessor's Pending becomes Idle.
+                                const restored = writableEntry(this.data, this.draft, key, current);
+                                applyResourceStatus(restored(), priorStatus === EResourceStatus.Pending
+                                    ? EResourceStatus.Idle : priorStatus as EResourceStatus);
+                                restored().error = priorError;
+                                restored().refreshing = false;
                             } finally {
                                 this.emitUpdate();
                             }
@@ -324,7 +332,6 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
             (data: T) => this[R.settleSuccess](key, request, data),
             (error: unknown) => this[R.settleFailure](key, request, error)
         ).then(resolveRequest, rejectRequest);
-        if (superseded) this[R.adopt](superseded, promise);
         return promise;
     }
 

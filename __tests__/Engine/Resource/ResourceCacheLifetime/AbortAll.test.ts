@@ -191,3 +191,64 @@ describe('ResourceCache refresh whose predecessor abort listener writes to the c
         expect(cache.getEntry('b').data).toBe('fresh');
     });
 });
+
+/** A cache whose next install of a state fails after the state is in place. */
+class RefusingCache extends TestCache<string, string> {
+    public refuses: boolean = false;
+
+    protected didSetData(): void {
+        super.didSetData();
+
+        if (!this.refuses) return;
+        this.refuses = false;
+        throw new Error('publication refused');
+    }
+}
+
+// The loader never looks at its signal, so a replaced request settles only if the cache settles it.
+describe('ResourceCache handle of a request replaced by a refresh that fails', () => {
+    test('a disposal by the abort listener lets it go', async () => {
+        const loader = makeLoader();
+        const cache = new TestCache<string, string>(loader.load);
+        const first = cache.load('a');
+
+        loader.pending[0].signal.addEventListener('abort', () => cache.dispose());
+        const second = cache.refresh('a');
+
+        await expect(second).rejects.toThrow('store has been disposed');
+        await expect(first).resolves.toBeUndefined();
+    });
+
+    test('a refused publication rejects it, and the entry claims no request', async () => {
+        const loader = makeLoader();
+        const cache = new RefusingCache(loader.load);
+        const first = cache.load('a');
+        const {entries} = cache.snapshot();
+
+        Object.values(entries).forEach(entry => Object.freeze(entry));
+        cache.setData({entries});
+        loader.pending[0].signal.addEventListener('abort', () => { cache.refuses = true; });
+
+        expect(() => cache.refresh('a')).toThrow('publication refused');
+        await expect(first).rejects.toThrow('publication refused');
+        expect(cache.getEntry('a')).toMatchObject({status: EResourceStatus.Idle, refreshing: false});
+    });
+
+    test('a state that cannot be copied after the listener ran rejects it', async () => {
+        const loader = makeLoader();
+        const cache = new TestCache<string, string>(loader.load);
+        const first = cache.load('a');
+
+        loader.pending[0].signal.addEventListener('abort', () => {
+            const {entries} = cache.snapshot();
+            const unreadable = Object.defineProperty({}, 'value', {get: () => 1, enumerable: true});
+
+            entries['"b"'] = {...entries['"a"'], data: unreadable as unknown as string};
+            Object.freeze(entries['"a"']);
+            cache.setData({entries});
+        });
+
+        expect(() => cache.refresh('a')).toThrow(/cannot snapshot accessor/);
+        await expect(first).rejects.toThrow(/cannot snapshot accessor/);
+    });
+});

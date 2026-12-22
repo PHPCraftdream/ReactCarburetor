@@ -196,4 +196,28 @@ describe('ResourceCarburetor reentrant loads', () => {
         expect(resource.getData().data).toBe('current');
         expect(resource.getData().status).toBe(EResourceStatus.Success);
     });
+
+    test('the handle of a request replaced by a refresh that is superseded at once rejects with it', async () => {
+        const signals: AbortSignal[] = [];
+        // The loader never looks at its signal, so the replaced request settles only if the resource settles it.
+        const resource = new ResourceCarburetor<string, [string]>((_key, signal) => {
+            signals.push(signal);
+
+            return new Promise<string>(() => undefined);
+        });
+        const first = resource.load('a');
+
+        signals[0].addEventListener('abort', () => {
+            resource.setData({
+                ...resourceStatusFlags(EResourceStatus.Idle), status: EResourceStatus.Idle,
+                data: 'written', error: undefined, updatedAt: 1,
+            });
+        });
+        const second = resource.refresh('a');
+
+        await expect(second).rejects.toMatchObject({name: 'AbortError'});
+        await expect(first).rejects.toMatchObject({name: 'AbortError'});
+        expect(resource.getData().data).toBe('written');
+        expect(signals).toHaveLength(1);
+    });
 });

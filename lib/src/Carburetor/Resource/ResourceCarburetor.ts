@@ -353,17 +353,16 @@ export class ResourceCarburetor<T, TArgs extends TResourceArgs = []> extends Car
         }
         const replacement = this[R.runtime]?.request;
         if (this[R.operationVersion] !== operationVersion || this.data !== stateBeforeAbort) {
-            if (replacement?.key === key) {
-                if (superseded) this[R.adopt](superseded, replacement.promise);
-                return replacement.promise;
-            }
-            return Promise.reject(createSupersededError());
+            const outcome = replacement?.key === key
+                ? replacement.promise : Promise.reject<void>(createSupersededError());
+            if (superseded) this[R.adopt](superseded, outcome);
+            return outcome;
         }
         const previousState = this.data;
         const previousStatus = previousState.status;
         const previousError = previousState.error;
         const previousAnswer = this[R.runtime]?.answer;
-        const nextState = prepareSlotRequest(previousState);
+        let nextState: IResourceData<T> | undefined;
         const controller = new AbortController();
         let resolveRequest!: () => void;
         let rejectRequest!: (error: unknown) => void;
@@ -377,7 +376,9 @@ export class ResourceCarburetor<T, TArgs extends TResourceArgs = []> extends Car
         const runtime = this[R.ensureRuntime]();
         runtime.request = request;
         runtime.answer = undefined;
+        if (superseded) this[R.adopt](superseded, promise);
         try {
+            nextState = prepareSlotRequest(previousState);
             if (nextState) {
                 this[S.commitState](nextState, {
                     origin: 'operational', owner: request, representation: 'owned-operational',
@@ -409,7 +410,8 @@ export class ResourceCarburetor<T, TArgs extends TResourceArgs = []> extends Car
                         } else if (this.data === previousState) {
                             try {
                                 const draft = this.draft;
-                                applyResourceStatus(draft, previousStatus);
+                                applyResourceStatus(draft, previousStatus === EResourceStatus.Pending
+                                    ? EResourceStatus.Idle : previousStatus);
                                 draft.error = previousError;
                             } finally {
                                 this.emitUpdate();
@@ -445,12 +447,11 @@ export class ResourceCarburetor<T, TArgs extends TResourceArgs = []> extends Car
             (data: T) => this[R.settleSuccess](request, data),
             (error: unknown) => this[R.settleError](request, error)
         ).then(resolveRequest, rejectRequest);
-        if (superseded) this[R.adopt](superseded, promise);
         return promise;
     }
     /** A replaced request's awaiters observe the successor's outcome.
      *
-     * @param old - the request that was replaced; its promise resolves with the successor's outcome.
+     * @param old - the replaced request; handed over at once, an aborted loader may never settle it.
      * @param successor - the replacement request's promise the old awaiters now observe. */
     private [R.adopt](old: ISlotRequest<TArgs>, successor: Promise<void>): void {
         void old.promise.catch(noop);
