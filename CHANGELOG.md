@@ -10,7 +10,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `ResourceCache.setAnswer(args, data)` installs an answer the caller already has, such as what a save returned, as a
-  fresh Success. A request in flight for the entry is cancelled and its awaiters resolve.
+  fresh Success. A request in flight for the entry is cancelled and its awaiters resolve. Given a function, it builds
+  the answer from the current one: `setAnswer(['all'], list => list?.map(replaceSaved))`.
+- `ResourceCache.invalidateWhere((key, entry) => boolean)` marks the matching entries stale in one publication.
 - `keyedComputed((read, key) => ...)` returns one shared `Computed` per string or number key. A key nobody uses is
   collected. `carburetor/no-computed-get-in-computed` checks its body too.
 - `carburetor/no-computed-in-render` (`error` in the recommended preset): a `computed` or `keyedComputed` created while
@@ -28,6 +30,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   kept the socket until unmount after `open` turned false, and did not reopen it afterwards. A `useEffects` that
   returns early now ends the effects below the `return`. An effect declared outside `useEffects` still lives until
   unmount, and a pass that throws ends nothing.
+- One handler may serve several events or stores in `useEvent`. Before, the second call with the same handler dropped
+  the first registration, and only the last event was heard. Outside `useEffects` a handler still has one registration.
+- A component keeps less per instance: the update callback, the view reader and the connection list exist once
+  something uses them, and `render` is wrapped once per class instead of once per instance. Because of that
+  `this.render` read off an instance is an ordinary method: bind it before calling it detached.
 - `carburetor/no-react-hooks-in-components` is `error` in the recommended preset (was `off`) and also reports the hooks
   of `@react-carburetor/core/interop`: a component that needs a hook is an `AntiHookComponent`. A codebase that reads
   stores through that entry allows it with `{"allow": ["@react-carburetor/core/interop"]}`; one that keeps all its
@@ -36,6 +43,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The bridge/binary protocol is 4, because the three rules above add rule ids to the contract: update
   `@react-carburetor/core` and `@react-carburetor/lint` together.
 - The README keeps installation and the core ideas; its reference part moved to `docs/guide/`.
+
+### Fixed
+
+- A component that binds its render in the constructor (`this.render = this.render.bind(this)`), or assigns one that
+  calls the previous, kept no subscriptions from it and never updated.
 
 ## [0.4.0] - 2026-12-07
 
