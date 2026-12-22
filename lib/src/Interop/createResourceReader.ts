@@ -21,6 +21,7 @@ import {TargetsHold} from '../Carburetor/Store/Utils/Selection/Patch/TargetsHold
 import {patchFromWriteLog} from '../Carburetor/Store/Utils/Selection/Patch/patchFromWriteLog';
 import {readCoverage} from '../Carburetor/Store/Paths/Markers/readCoverage';
 import {getUid} from '../Carburetor/Store/Utils/getUid';
+import {reportRecoveryFailure} from '../Carburetor/Store/Diagnostics/Failures/reportRecoveryFailure';
 import {TSelector, TValueComparator} from './Models';
 
 interface IObservation<T, TArgs extends TResourceArgs, R> {
@@ -208,7 +209,11 @@ export const createResourceReader = <T, TArgs extends TResourceArgs, R>(
                 id = source.subscribe(onSourceChange, transferCompletedReads(reads, requestedId));
             } catch (error) {
                 // A source can register before throwing; the explicit id makes rollback possible.
-                source.unsubscribe(requestedId);
+                try {
+                    source.unsubscribe(requestedId);
+                } catch (recovery: unknown) {
+                    reportRecoveryFailure(recovery, 'delivery');
+                }
                 throw error;
             } finally {
                 installing = false;
@@ -246,12 +251,18 @@ export const createResourceReader = <T, TArgs extends TResourceArgs, R>(
         generation++;
         settlement = undefined;
         notify = undefined;
-        if (active) source.unsubscribe(active.id);
+        const subscription = active;
+        const owner = targets;
         active = undefined;
-        targets?.sync(undefined);
         targets = undefined;
         committed = undefined;
         cached = undefined;
+        // Everything is let go of before the source's code runs, which may throw.
+        try {
+            if (subscription) source.unsubscribe(subscription.id);
+        } finally {
+            owner?.sync(undefined);
+        }
     };
     const onSourceChange = (): void => {
         // Synchronous attachment callbacks are covered by the post-attachment recheck.
@@ -302,7 +313,11 @@ export const createResourceReader = <T, TArgs extends TResourceArgs, R>(
                 if (refresh()) notify?.();
             } catch (error) {
                 // React receives no disposer when attachment throws, so release here before propagating.
-                release();
+                try {
+                    release();
+                } catch (recovery: unknown) {
+                    reportRecoveryFailure(recovery, 'delivery');
+                }
                 throw error;
             }
             return release;
@@ -310,10 +325,12 @@ export const createResourceReader = <T, TArgs extends TResourceArgs, R>(
         load(): void {
             if (!active || !committed) return;
             const current = committed;
-            const resolution = source.resolve(...current.args);
-            if (!resourceReader.worthFetching(resolution.view)) return;
             const started = generation;
             const startedArgs = current.args;
+            const resolution = source.resolve(...startedArgs);
+            // `resolve` runs the source's code: the reader may have been released or moved to other arguments.
+            if (started !== generation || committed?.args !== startedArgs || resolution.path !== path
+                || !resourceReader.worthFetching(resolution.view)) return;
             const loading = source.load(...startedArgs);
             if (resolution.fieldView === undefined) {
                 void loading;
@@ -326,8 +343,11 @@ export const createResourceReader = <T, TArgs extends TResourceArgs, R>(
                 if (settlement !== loading) return;
                 settlement = undefined;
                 if (started !== generation || !active || !committed) return;
-                const settled = source.resolve(...committed.args);
-                if (settled.path !== path || !resourceReader.loadAgain(settled, superseded)) return;
+                const args = committed.args;
+                const settled = source.resolve(...args);
+                // Again after the source's code: released, committed anew or loading anew by now.
+                if (started !== generation || settlement !== undefined || committed?.args !== args
+                    || settled.path !== path || !resourceReader.loadAgain(settled, superseded)) return;
                 // Terminal demand is independent of selected equality. The next effect loads.
                 token = {};
                 committed = {...committed, resolution: settled, token};

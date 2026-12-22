@@ -14,12 +14,13 @@ class Source implements IResourceSource<{value: number}, Args> {
     public pending: Promise<void> | undefined;
     public fieldView = true;
     public failSubscribe = false;
+    public invalidated = false;
     public version = 0;
     public resolve(..._args: Args): IResourceResolution<{value: number}> {
         const view: IResourceView<{value: number}> = {
             status: EResourceStatus.Idle, isIdle: true, isPending: false, isSuccess: false, isError: false,
             data: undefined, error: undefined, updatedAt: undefined, refreshing: false,
-            invalidated: false, failed: false, stale: true,
+            invalidated: this.invalidated, failed: false, stale: true,
         };
         const result: IResourceResolution<{value: number}> = {key: 'x', path: 'entry', present: false, view};
         if (this.fieldView) result.fieldView = (_resolution, record) => { record('entry.status'); return view; };
@@ -77,6 +78,79 @@ describe('createResourceReader', () => {
         stop();
     });
 
+    /** A committed, subscribed reader of the source. */
+    const attach = (source: Source) => {
+        const reader = createResourceReader(source, 'entry');
+        reader.commit(reader.evaluate([], source.resolve(), view => view.status));
+
+        return {reader, stop: reader.subscribe(() => {})};
+    };
+
+    test('a reader released by its own resolve starts no load', () => {
+        const source = new Source();
+        const {reader, stop} = attach(source);
+        const resolve = source.resolve.bind(source);
+        source.resolve = () => {
+            stop();
+
+            return resolve();
+        };
+
+        reader.load();
+
+        expect(source.calls).toBe(0);
+    });
+
+    test('a reader released while its settled load resolves is not brought back', async () => {
+        const source = new Source();
+        let finish!: () => void;
+        source.pending = new Promise<void>(done => { finish = done; });
+        const {reader, stop} = attach(source);
+        const resolve = source.resolve.bind(source);
+        reader.load();
+        // Invalidated meanwhile, so the settled load asks for another one.
+        source.invalidated = true;
+        source.resolve = () => {
+            stop();
+
+            return resolve();
+        };
+
+        finish();
+        await source.pending;
+        await Promise.resolve();
+        reader.subscribe(() => {})();
+
+        expect(source.subscriptions.size).toBe(0);
+    });
+
+    test('a release whose unsubscribe throws still lets go of the reader', () => {
+        const source = new Source();
+        const {reader, stop} = attach(source);
+        const unsubscribe = source.unsubscribe.bind(source);
+        source.unsubscribe = () => { throw Error('unsubscribe failed'); };
+
+        expect(() => stop()).toThrow('unsubscribe failed');
+        source.unsubscribe = unsubscribe;
+        reader.load();
+
+        expect(source.calls).toBe(0);
+    });
+
+    test('a rollback that throws too keeps the attachment error', () => {
+        const source = new Source();
+        const reader = createResourceReader(source, 'entry');
+        reader.commit(reader.evaluate([], source.resolve(), view => view.status));
+        source.failSubscribe = true;
+        source.unsubscribe = () => { throw Error('unsubscribe failed'); };
+        const silenced = rstest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+        try {
+            expect(() => reader.subscribe(() => {})).toThrow('subscribe failed');
+        } finally {
+            silenced.mockRestore();
+        }
+    });
 });
 
 describe('useCarburetorValue', () => {

@@ -252,9 +252,9 @@ export const useCarburetorValue = <T extends object, R>(
 
                 if (current) {
                     // Read through the ref: a reconciliation may have swapped the id since
-                    // this subscription was installed.
-                    current.carburetor.unsubscribe(current.id);
+                    // this subscription was installed. Forgotten first: releasing it may throw.
                     active.current = null;
+                    current.carburetor.unsubscribe(current.id);
                 }
             };
         },
