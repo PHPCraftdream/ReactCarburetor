@@ -238,17 +238,23 @@ describe('ResourceCache handle of a request replaced by a refresh that fails', (
         const loader = makeLoader();
         const cache = new TestCache<string, string>(loader.load);
         const first = cache.load('a');
+        let installed = false;
 
         loader.pending[0].signal.addEventListener('abort', () => {
             const {entries} = cache.snapshot();
-            const unreadable = Object.defineProperty({}, 'value', {get: () => 1, enumerable: true});
+            const data = {value: 'plain'};
 
-            entries['"b"'] = {...entries['"a"'], data: unreadable as unknown as string};
+            entries['"b"'] = {...entries['"a"'], data: data as unknown as string};
             Object.freeze(entries['"a"']);
             cache.setData({entries});
+            // setData refuses an accessor, so the value becomes one only after it was accepted.
+            Object.defineProperty(data, 'value', {get: () => 'computed'});
+            installed = true;
         });
 
         expect(() => cache.refresh('a')).toThrow(/cannot snapshot accessor/);
+        // An abort listener's own error is not rethrown to the caller: check that it ran to the end.
+        expect(installed).toBe(true);
         await expect(first).rejects.toThrow(/cannot snapshot accessor/);
     });
 });
