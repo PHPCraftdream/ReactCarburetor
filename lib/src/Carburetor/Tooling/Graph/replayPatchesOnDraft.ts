@@ -1,4 +1,4 @@
-import {IReplayAttempt} from './IReplayAttempt';
+import {IReplayAttempt} from './Models';
 import {sameHistoryGraph} from './sameHistoryGraph';
 import {isSafeScalarPatch} from './isSafeScalarPatch';
 import {IWritePatch} from '../../Models/Paths';

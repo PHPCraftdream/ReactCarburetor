@@ -12,32 +12,22 @@ import {applyPatchesEntryOnDraft} from "./Graph/replayPatchesOnDraft";
 import {foldDependentPatch} from './Graph/foldDependentPatch';
 import {preflightOwnedPatches} from "./Graph/canInstallOwnedPatch";
 import {cloneOwnedGraph as own} from "../Store/Utils/Graph/cloneOwnedGraph";
-import {IReplayAttempt} from './Graph/IReplayAttempt';
+import {IReplayAttempt, THistoryEntry} from './Graph/Models';
+import {reportRecoveryFailure} from '../Store/Diagnostics/Failures/reportRecoveryFailure';
 import {sameHistoryGraph} from "./Graph/sameHistoryGraph";
 import {isSafeScalarPatch} from './Graph/isSafeScalarPatch';
 import {isTrackable} from '../Store/Tracking/isTrackable';
 import {sameExistingScalarPath} from './Graph/sameExistingScalarPath';
-/** One change recorded as the patches to invert it — the fast path (R16-07). */
-interface IPatchesEntry {
-    kind: 'patches';
-    /** The patches, in the order originally recorded; redo replays them forward. */
-    patches: IWritePatch[];
-}
-/** One change the proxy could not describe, recorded as a full state either side of it. */
-interface ISnapshotEntry<T> {
-    kind: 'snapshot';
-    /** The state right before this change. */
-    before: T;
-    /** The state right after this change. */
-    after: T;
-    /** Whether each stored endpoint contains native state requiring whole-graph replay. */
-    beforeExotic: boolean;
-    afterExotic: boolean;
-    /** Structural transitions may require adopting an owned endpoint instead of patching a draft. */
-    replaceOnReplay: boolean;
-}
+/** Asks the store something while a replay is being undone: a failure is reported, never thrown over it. */
+const probe = <V>(read: () => V, otherwise: V): V => {
+    try {
+        return read();
+    } catch (error: unknown) {
+        reportRecoveryFailure(error, 'history');
 
-type THistoryEntry<T> = IPatchesEntry | ISnapshotEntry<T>;
+        return otherwise;
+    }
+};
 
 /** The private state the draft replay drives; structurally this class's own fields. */
 type THistoryReplayHost<T extends object> = Parameters<typeof applyPatchesEntryOnDraft<T>>[0];
@@ -195,11 +185,8 @@ export class CarburetorHistory<T extends object> {
         } catch (error) {
             // Restore may fail before installation (e.g. a custom restore guard). A subscriber
             // that published a fresh branch during replay already owns the cursor instead.
-            if ((this.carburetor.getVersion() === beforeVersion || attempt.refused)
-                && (this.carburetor.getData() === beforeState || attempt.refused)
-                && !this.pendingOpaque && this.pendingPatches.length === 0
-                && this.future[this.future.length - 1] === entry
-                && sameHistoryGraph(this.baseline, this.capture().state)) {
+            if (this.changedNothing(attempt, beforeVersion, beforeState)
+                && this.future[this.future.length - 1] === entry) {
                 this.future.pop();
                 this.past.push(entry);
             }
@@ -227,11 +214,8 @@ export class CarburetorHistory<T extends object> {
         try {
             this.applyAttempt(entry, false, attempt);
         } catch (error) {
-            if ((this.carburetor.getVersion() === beforeVersion || attempt.refused)
-                && (this.carburetor.getData() === beforeState || attempt.refused)
-                && !this.pendingOpaque && this.pendingPatches.length === 0
-                && this.past[this.past.length - 1] === entry
-                && sameHistoryGraph(this.baseline, this.capture().state)) {
+            if (this.changedNothing(attempt, beforeVersion, beforeState)
+                && this.past[this.past.length - 1] === entry) {
                 this.past.pop();
                 this.future.push(entry);
             }
@@ -239,6 +223,21 @@ export class CarburetorHistory<T extends object> {
         }
 
         return true;
+    }
+
+    /** Whether a failed replay left the store as it was, so its entry goes back.
+     *
+     * @param attempt - the failed call's verdict; a refused one needs no version or identity.
+     * @param version - the store's version before the replay.
+     * @param state - the store's data before the replay.
+     */
+    private changedNothing(attempt: IReplayAttempt, version: number, state: T): boolean {
+        // A version or identity that cannot be read proves nothing: the two graphs decide.
+        if (!attempt.refused && !(probe(() => this.carburetor.getVersion() === version, true)
+            && probe(() => this.carburetor.getData() === state, true))) return false;
+
+        return !this.pendingOpaque && this.pendingPatches.length === 0
+            && probe(() => sameHistoryGraph(this.baseline, this.capture().state), false);
     }
 
     /** Forgets history and pending writes through this instant, without canceling other observers. */

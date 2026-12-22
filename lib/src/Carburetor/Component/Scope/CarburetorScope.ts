@@ -29,7 +29,7 @@ export class CarburetorScope implements ITestingScopeVisit {
 
     /** Payload remembered by a token-less hydrate() call, applied lazily on first get.
      *  A repeated lazy hydrate() merges its payload into this (new entries win) and applies
-     *  new values to already created instances via fromJSON. */
+     *  new values to already created instances via fromJSON. An entry is dropped once restored. */
     protected lazyHydration: IDict<unknown> | undefined = undefined;
     /** Distinct owned instances in order of first ownership; disposed in reverse. */
     protected readonly creationOrder: unknown[] = [];
@@ -128,8 +128,7 @@ export class CarburetorScope implements ITestingScopeVisit {
             // Own keys only: a token named like an Object.prototype member must not match.
             if (this.lazyHydration !== undefined && Object.prototype.hasOwnProperty.call(this.lazyHydration, token.id)
                 && this.isInspectable(created)) {
-                // Cloned, not adopted — same reason as in the eager hydrate() branch.
-                created.fromJSON(deepClone(this.lazyHydration[token.id]));
+                this.restorePending(token.id, created, this.lazyHydration[token.id]);
             }
         } catch (error) {
             // Keep the failed object in creationOrder: it remains scope-owned and must be
@@ -171,6 +170,30 @@ export class CarburetorScope implements ITestingScopeVisit {
         this.instances.set(token.id, instance);
         this.attachClock(instance);
         this.dropPendingHydration(token.id);
+    }
+
+    /** Whether this very payload still waits for the token.
+     *
+     * @param id - the token id
+     * @param payload - the payload staged earlier
+     */
+    private isPending(id: string, payload: unknown): boolean {
+        return this.lazyHydration !== undefined && Object.prototype.hasOwnProperty.call(this.lazyHydration, id)
+            && Object.is(this.lazyHydration[id], payload);
+    }
+
+    /** Restores an instance from the payload pending for its token, then lets the payload go; one a
+     * failed restore leaves behind is applied by the next get().
+     *
+     * @param id - the token id
+     * @param instance - the instance to restore
+     * @param payload - the pending payload
+     */
+    private restorePending(id: string, instance: IInspectable, payload: unknown): void {
+        // Cloned, not adopted — same reason as in the eager hydrate() branch.
+        instance.fromJSON(deepClone(payload));
+        // The restore may itself have hydrated or set the token again: a newer payload stays.
+        if (this.isPending(id, payload)) this.dropPendingHydration(id);
     }
 
     /**
@@ -239,6 +262,7 @@ export class CarburetorScope implements ITestingScopeVisit {
         this.creationOrder.length = 0;
         this.owned.clear();
         this.instances.clear();
+        this.lazyHydration = undefined;
         const parent = this.scopeParent;
         if (parent) {
             const childIndex = parent.children.indexOf(this);
@@ -343,13 +367,20 @@ export class CarburetorScope implements ITestingScopeVisit {
                 });
             }
 
-            // Apply new values to already created instances right away; the pending entry stays
-            // untouched (cloned again) so a later get() of a not-yet-created token still uses it.
+            // Apply new values to already created instances right away. They are listed before any restore
+            // runs: an instance a restore creates takes its payload in get(), and only there.
+            const standing: Array<[string, IInspectable, unknown]> = [];
             Object.keys(cloned).forEach((key: string) => {
                 const instance = this.instances.get(key);
 
                 if (instance !== undefined && this.isInspectable(instance)) {
-                    instance.fromJSON(deepClone(cloned[key]));
+                    standing.push([key, instance, cloned[key]]);
+                }
+            });
+            standing.forEach(([key, instance, payload]) => {
+                // An earlier restore may have replaced the instance, or hydrated its token again.
+                if (this.instances.get(key) === instance && this.isPending(key, payload)) {
+                    this.restorePending(key, instance, payload);
                 }
             });
 
