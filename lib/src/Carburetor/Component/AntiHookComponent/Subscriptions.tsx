@@ -19,6 +19,9 @@ import {AntiHookComponentEffects} from "./Effects";
 import {diagnostics} from '../../Store/Diagnostics/DiagnosticsInstance';
 declare const process: {env: {NODE_ENV?: string}};
 
+/** What a component that never connected iterates over. */
+const NO_CONNECTIONS: readonly IConnection[] = [];
+
 export abstract class AntiHookComponentSubscriptions<P = {}, S = {}> extends AntiHookComponentEffects<P, S> {
     /**
      * What a carburetor calls when a path this component read was written.
@@ -26,18 +29,24 @@ export abstract class AntiHookComponentSubscriptions<P = {}, S = {}> extends Ant
      * `forceUpdate` deliberately skips `shouldComponentUpdate`: the props gate must not be able
      * to swallow an update the component is itself subscribed to.
      *
-     * Stays a per-instance arrow field rather than a shared prototype method: `subscribe` is
+     * A per-instance function rather than a shared prototype method: `subscribe` is
      * handed a detached callback it stores and invokes with no receiver, so whatever reaches
      * the store must already be bound to this instance. `renderGetter`/`renderSetter` can be one
      * shared static pair (R14-05) only because React looks `render` up as a property of `this`
      * and calls it as a method; a callback handed to `subscribe` gets no such lookup, so a bound
      * function costs the same one-object-per-instance as this closure does. Subscribing keys by
      * `uid`, not by this function's identity, but the identity still has to exist somewhere to
-     * be callable at all.
+     * be callable at all. It exists from the first subscription on: a component that subscribes
+     * to nothing never builds it.
      */
-    public [C.onCarburetorUpdate] = (): void => {
-        this.forceUpdate();
-    };
+    public get [C.onCarburetorUpdate](): () => void {
+        return this[C.wake] ??= (): void => {
+            this.forceUpdate();
+        };
+    }
+
+    /** The function `onCarburetorUpdate` hands out; the same one for the instance's whole life. */
+    private [C.wake]: (() => void) | undefined = undefined;
 
     /**
      * Establishes this commit's subscriptions and drops the ones this render no longer needs.
@@ -69,11 +78,14 @@ export abstract class AntiHookComponentSubscriptions<P = {}, S = {}> extends Ant
 
         if (fresh) {
             this[C.committedAttempt] = attempt;
+            const trackedEntries = attempt.tracked;
             if (process.env.NODE_ENV !== 'production') {
                 const ctor = this.constructor as typeof this.constructor & {displayName?: string};
-                diagnostics.registerComponent(this, ctor.displayName ?? ctor.name, this[C.onCarburetorUpdate]);
+                const subscribes = trackedEntries !== undefined || this[C.connections] !== undefined;
+                diagnostics.registerComponent(
+                    this, ctor.displayName ?? ctor.name, subscribes ? this[C.onCarburetorUpdate] : undefined
+                );
             }
-            const trackedEntries = attempt.tracked;
             const touchedConnections = attempt.connections;
 
             // A record the attempt did not touch is gone from the render: release its
@@ -92,7 +104,7 @@ export abstract class AntiHookComponentSubscriptions<P = {}, S = {}> extends Ant
                 }
             }
 
-            for (const connection of this[C.connections]) {
+            for (const connection of this[C.connections] ?? NO_CONNECTIONS) {
                 // Touched this attempt only when the tag matches AND an entry was actually
                 // recorded: resolving the source alone (an `ownKeys`/`has` probe with no path
                 // read) tags the connection but never builds an entry, exactly like the old
@@ -168,7 +180,7 @@ export abstract class AntiHookComponentSubscriptions<P = {}, S = {}> extends Ant
                     }
                 };
                 this[C.tracked]?.forEach(accumulate);
-                for (const connection of this[C.connections]) accumulate(connection);
+                this[C.connections]?.forEach(accumulate);
                 for (const [uid, {source, paths}] of wideReads) {
                     diagnostics.reportWideRead(this, source, uid, paths.size);
                 }
@@ -194,7 +206,7 @@ export abstract class AntiHookComponentSubscriptions<P = {}, S = {}> extends Ant
             }
         }
 
-        for (const connection of this[C.connections]) {
+        for (const connection of this[C.connections] ?? NO_CONNECTIONS) {
             if (this[C.alignSubscription](connection.uid, connection)) {
                 changedDuringRender = true;
             }
@@ -407,7 +419,7 @@ export abstract class AntiHookComponentSubscriptions<P = {}, S = {}> extends Ant
             this[C.releaseSlot](this[C.uid], slot);
         });
 
-        this[C.connections].forEach((connection: IConnection) => {
+        this[C.connections]?.forEach((connection: IConnection) => {
             this[C.releaseSlot](connection.uid, connection);
         });
 

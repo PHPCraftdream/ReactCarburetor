@@ -322,7 +322,8 @@ DevTools, or dehydration. Listener errors are isolated, and `dispose()` cancels 
 prevents future registrations.
 
 `AntiHookComponent` subscribes from `useEffects()` using `this.useEvent(store, name, handler)`.
-Use a stable `@bind` method; each handler owns one registration, replaced when store or name changes.
+Use a stable `@bind` method. One handler may serve several events or stores, one call for each; an event that
+`useEffects` stops declaring is unsubscribed.
 `useCarburetorEvent(store, name, handler)` is the hooks alternative, with dependencies
 `[store, name, handler]`. See the [class example](../../examples/readme/Interop/OneOffEvents.tsx) and
 [hooks example](../../examples/readme/Interop/HookOneOffEvents.tsx).

@@ -153,9 +153,10 @@ Event names and payloads are inferred from that map.
   run. What a run returns is its cleanup, called before the next run, when `useEffects` stops
   declaring the effect, and on unmount. It shares the
   name space of `useEffect`; `select` and `effect` are its dependencies, so keep them stable.
-- `AntiHookComponent.useEvent(store, name, handler): void` subscribes using a stable handler; that
-  handler's sole registration is replaced if its store or event name changes, and disposed when
-  `useEffects` stops declaring it or the component unmounts.
+- `AntiHookComponent.useEvent(store, name, handler): void` subscribes using a stable handler. Each
+  store, event and handler is a registration of its own, disposed when `useEffects` stops declaring it or the
+  component unmounts. Called outside `useEffects`, a handler has one registration: another store or event
+  replaces it.
 - `useCarburetorEvent(store, name, handler): void` subscribes in an effect with dependencies
   `[store, name, handler]`. Import it from `@react-carburetor/core/interop`.
 

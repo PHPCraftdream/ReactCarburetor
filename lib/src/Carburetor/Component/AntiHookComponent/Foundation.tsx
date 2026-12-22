@@ -3,7 +3,7 @@
 import {C} from "../Models/ComponentSymbols";
 
 import * as React from "react";
-import {IDict, TEffectCleanup, TEffectDeps} from "../../Models/Base";
+import {TEffect, TEffectCleanup, TEffectDeps} from "../../Models/Base";
 import {ICarburetorSubscription} from "../../Models/Store";
 import {getUid} from "../../Store/Utils/getUid";
 import {
@@ -19,13 +19,15 @@ declare const process: {env: {NODE_ENV?: string}};
 
 const RENDER_KEY = "render";
 
+type TRender = () => React.ReactNode;
+
+/** The boundary built around each raw render: one per class, or per function assigned to an instance. */
+const boundaries = new WeakMap<TRender, TRender>();
+
 /**
- * Keys for the render accessor's per-instance state (`installRenderBoundary`). Symbol-keyed so
- * no subclass field name, however generic, can ever collide with them: `renderRaw`, `boundary`
- * or `assigned` are all plausible names for a subclass's own state.
+ * Keys for per-instance state. Symbol-keyed so no subclass field name, however generic, can ever
+ * collide with them: `assigned` is a plausible name for a subclass's own state.
  */
-const RENDER_RAW: unique symbol = Symbol('carburetor.antiHookComponent.renderRaw');
-const RENDER_BOUNDARY: unique symbol = Symbol('carburetor.antiHookComponent.renderBoundary');
 const RENDER_ASSIGNED: unique symbol = Symbol('carburetor.antiHookComponent.renderAssigned');
 const MOUNT_SUPER_SKIPPED: unique symbol = Symbol('carburetor.antiHookComponent.mountSuperSkipped');
 
@@ -38,12 +40,13 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
     public [C.uid]: string = getUid();
 
     /**
-     * Per-effect state: the deps it last ran with, the cleanup it returned, and the pass that declared it.
+     * Per-effect state: the deps it last ran with, the cleanup it returned, and the pass that declared
+     * it. The key is the effect's name, or the effect function itself; the two cannot collide.
      *
      * Absent until the first `useEffect` call: a component that declares no effects never
-     * allocates this dictionary.
+     * allocates this map.
      */
-    public [C.effects]: IDict<{
+    public [C.effects]: Map<string | TEffect, {
         deps: TEffectDeps;
         cleanup: TEffectCleanup | undefined;
         pass: number;
@@ -71,8 +74,10 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
      * component itself is torn down, unlike `tracked`, which `commitSubscriptions` drops the
      * moment a render stops touching it. What a commit clears on an untouched connection is
      * its committed description — ending the subscription; the declaration stays reusable.
+     *
+     * Absent until the first declaration, so a component that connects to nothing allocates no list.
      */
-    public [C.connections]: IConnection[] = [];
+    public [C.connections]: IConnection[] | undefined = undefined;
 
     /** `useCarburetor`'s per-carburetor root views, created on first use; see buildTrackedView. */
     protected [C.trackedViews]: WeakMap<ICarburetorSubscription, ITrackedView<object>> | undefined;
@@ -89,14 +94,8 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
      */
     public [C.committedAttempt]: IRenderAttempt | undefined = undefined;
 
-    /** The raw render last seen: the prototype's, or whatever a constructor assigned. */
-    private [RENDER_RAW]: unknown = undefined;
-
-    /** The boundary built around the current raw render; rebuilt only when that render changes. */
-    private [RENDER_BOUNDARY]: (() => React.ReactNode) | undefined = undefined;
-
-    /** Whether a constructor assigned `render` directly, rather than leaving it on the prototype. */
-    private [RENDER_ASSIGNED] = false;
+    /** The render assigned to the instance, typically by a constructor; absent when it is the prototype's. */
+    private [RENDER_ASSIGNED]: TRender | undefined = undefined;
 
     /** Dev only: the most-derived `componentDidMount` override never called `super.componentDidMount()`. */
     private [MOUNT_SUPER_SKIPPED] = false;
@@ -130,17 +129,12 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
      * not `[[DefineOwnProperty]]` — the two are distinguishable at the engine level, which is
      * why one can stay supported while the other is rejected.
      *
-     * `get`/`set` are one shared function pair, not per-instance closures: V8 keeps accessor
+     * One descriptor, and with it one `get`/`set` pair, serves every instance: V8 keeps accessor
      * functions in the hidden class, so a fresh pair per instance drops every instance after the
-     * first into dictionary-mode properties. The state the pair needs lives in symbol-keyed fields.
+     * first into dictionary-mode properties. The state the pair needs lives in a symbol-keyed field.
      */
     private [C.installRenderBoundary](): void {
-        Object.defineProperty(this, RENDER_KEY, {
-            configurable: false,
-            enumerable: false,
-            get: AntiHookComponentFoundation.renderGetter,
-            set: AntiHookComponentFoundation.renderSetter,
-        });
+        Object.defineProperty(this, RENDER_KEY, AntiHookComponentFoundation.renderDescriptor);
     }
 
     /**
@@ -148,28 +142,18 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
      * boundary that opens and closes a render attempt around it.
      *
      * Static, and referenced through the base class, so every instance shares it and no subclass
-     * member of the same name can replace it. Rebuilds the boundary only when the raw render changed.
+     * member of the same name can replace it.
      */
     private static renderGetter(this: AntiHookComponentFoundation<unknown, unknown>): unknown {
-        const raw = this[RENDER_ASSIGNED]
-            ? this[RENDER_RAW]
-            : Reflect.get(Object.getPrototypeOf(this), RENDER_KEY, this);
+        const raw = this[RENDER_ASSIGNED] ?? Reflect.get(Object.getPrototypeOf(this), RENDER_KEY, this);
 
-        if (typeof raw !== 'function') {
-            return raw;
-        }
-
-        if (this[RENDER_BOUNDARY] === undefined || raw !== this[RENDER_RAW]) {
-            this[RENDER_RAW] = raw;
-            this[RENDER_BOUNDARY] = this[C.buildRenderBoundary](raw as () => React.ReactNode);
-        }
-
-        return this[RENDER_BOUNDARY];
+        return typeof raw === 'function'
+            ? AntiHookComponentFoundation.boundaryOf(raw as TRender)
+            : raw;
     }
 
     /**
-     * Sets `render` directly — typically a constructor assignment — and rebuilds the boundary
-     * around the new value right away.
+     * Sets `render` directly — typically a constructor assignment.
      *
      * Shared the same way as `renderGetter`.
      *
@@ -177,12 +161,16 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
      * @param value - the value assigned to `this.render`; wrapped only when it is a function
      */
     private static renderSetter(this: AntiHookComponentFoundation<unknown, unknown>, value: unknown): void {
-        this[RENDER_ASSIGNED] = typeof value === 'function';
-        this[RENDER_RAW] = value;
-        this[RENDER_BOUNDARY] = this[RENDER_ASSIGNED]
-            ? this[C.buildRenderBoundary](value as () => React.ReactNode)
-            : undefined;
+        this[RENDER_ASSIGNED] = typeof value === 'function' ? value as TRender : undefined;
     }
+
+    /** What `installRenderBoundary` defines on each instance; shared by all of them. */
+    private static readonly renderDescriptor: PropertyDescriptor = {
+        configurable: false,
+        enumerable: false,
+        get: AntiHookComponentFoundation.renderGetter,
+        set: AntiHookComponentFoundation.renderSetter,
+    };
 
     /**
      * Installs the render boundary once `super` has wired up React's own instance state.
@@ -326,18 +314,31 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
     }
 
     /**
-     * Builds the boundary around one raw render: opens a render attempt before it runs, marks
-     * the attempt abandoned when the render throws (an error, or a Suspense thenable), and
+     * The boundary around one raw render: opens a render attempt before it runs, marks the
+     * attempt abandoned when the render throws (an error, or a Suspense thenable), and
      * closes it right after — a commit never consumes what an abandoned render collected.
      *
-     * `realRender` runs against `this`, the real instance — there is no proxy standing in for
-     * it, so a subclass's native `#private` field or accessor brand-checks the exact object it
-     * was installed on and just works.
+     * It works on the instance it is called on, so every instance of a class shares it. The raw
+     * render runs against that real instance — there is no proxy standing in for it, so a
+     * subclass's native `#private` field or accessor brand-checks the exact object it was
+     * installed on and just works.
      *
      * @param realRender - the subclass's own render
      */
-    private [C.buildRenderBoundary](realRender: () => React.ReactNode): () => React.ReactNode {
-        return (): React.ReactNode => {
+    private static boundaryOf(realRender: TRender): TRender {
+        const known = boundaries.get(realRender);
+
+        if (known !== undefined) {
+            return known;
+        }
+
+        const boundary = function (this: AntiHookComponentFoundation<unknown, unknown>): React.ReactNode {
+            // An assigned render may call the one it replaced (`this.render = this.render.bind(this)`):
+            // both are one render, and a second attempt would discard what the first collected.
+            if (this[C.renderAttempt] !== undefined) {
+                return realRender.call(this);
+            }
+
             const attempt = this[C.openRenderAttempt]();
             // Only the development escape diagnostic reads the owner; production allocates nothing here.
             const development = process.env.NODE_ENV !== 'production';
@@ -363,7 +364,11 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
 
                 this[C.closeRenderAttempt](attempt);
             }
-        };
+        } as TRender;
+
+        boundaries.set(realRender, boundary);
+
+        return boundary;
     }
 
     /**
@@ -419,7 +424,7 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
     public abstract [C.runEffectPass](): void;
     protected abstract unUseEffects(prevProps: P): void;
     public abstract [C.releaseEffects](): void;
-    public abstract [C.onCarburetorUpdate](): void;
+    public abstract get [C.onCarburetorUpdate](): () => void;
     public abstract [C.commitSubscriptions](): void;
     public abstract [C.releaseSubscriptions](): void;
     public abstract [C.reportTeardownFailure](failure: string, error?: unknown): void;

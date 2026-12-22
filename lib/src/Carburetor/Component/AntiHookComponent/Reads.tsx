@@ -44,8 +44,13 @@ export abstract class AntiHookComponentReads<P = {}, S = {}> extends AntiHookCom
      */
     public abstract [C.migrateConnectionReads](connection: IConnection, reads: TCompletedReads, version: number): void;
 
+    /** The function `getRenderAttempt` hands out; built by the first read or declaration. */
+    private [C.attemptReader]: (() => IRenderAttempt | undefined) | undefined = undefined;
+
     /** Live accessor for the recorder built into a cached view, whose call site is long gone. */
-    private readonly [C.getRenderAttempt] = (): IRenderAttempt | undefined => this[C.renderAttempt];
+    private get [C.getRenderAttempt](): () => IRenderAttempt | undefined {
+        return this[C.attemptReader] ??= (): IRenderAttempt | undefined => this[C.renderAttempt];
+    }
 
     /** The general way to read state in render: returns tracked data; subscribes to exactly
      * the fields it actually reads, and re-renders only when those fields change.
@@ -72,7 +77,7 @@ export abstract class AntiHookComponentReads<P = {}, S = {}> extends AntiHookCom
     private [C.declareConnection]<T extends object>(
         source: IReadableCarburetor<T> | (() => IReadableCarburetor<T>)
     ): IConnectionSource<T> {
-        return declareConnection(this[C.connections], this[C.getRenderAttempt], source);
+        return declareConnection(this[C.connections] ??= [], this[C.getRenderAttempt], source);
     }
 
     /** A persistent view of a carburetor's data, declared once and read directly in render.

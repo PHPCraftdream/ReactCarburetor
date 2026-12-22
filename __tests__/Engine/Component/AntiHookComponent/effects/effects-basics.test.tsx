@@ -325,7 +325,7 @@ describe('<AntiHookComponent />', () => {
         unmount();
     });
 
-    test('a component that never calls useEffect never allocates the effects dictionary', () => {
+    test('a component that never calls useEffect never allocates the effects map', () => {
         class NoEffects extends AntiHookComponent {
             render() {
                 return <div/>;
@@ -341,11 +341,54 @@ describe('<AntiHookComponent />', () => {
         unmount();
     });
 
+    test('a component that only shows props allocates no list, callback or view reader', () => {
+        class Label extends AntiHookComponent<{text: string}> {
+            render() {
+                return <div>{this.props.text}</div>;
+            }
+        }
+
+        let instance: Label | null = null;
+        const keep = (value: Label | null): void => { instance = value ?? instance; };
+        const {rerender, unmount} = render(<Label text="a" ref={keep}/>);
+
+        rerender(<Label text="b" ref={keep}/>);
+        unmount();
+
+        const internals = instance as unknown as Record<symbol, unknown>;
+
+        expect([C.connections, C.wake, C.attemptReader, C.effects, C.eventSubscriptions, C.tracked]
+            .map(slot => internals[slot])).toEqual(new Array(6).fill(undefined));
+    });
+
+    test('a component that reads a store keeps one update callback for life', () => {
+        const store = new CounterCarburetor(getCounterData());
+
+        class Reader extends AntiHookComponent {
+            render() {
+                return <div>{this.useCarburetor(store).value}</div>;
+            }
+        }
+
+        let instance: Reader | null = null;
+        const keep = (value: Reader | null): void => { instance = value ?? instance; };
+        const {unmount, container} = render(<Reader ref={keep}/>);
+        const mounted = instance as unknown as Reader;
+        const callback = (mounted as unknown as Record<symbol, unknown>)[C.wake];
+
+        expect(typeof callback).toEqual('function');
+        act(() => store.incValue());
+        expect(container.textContent).toEqual('1');
+        expect(mounted[C.onCarburetorUpdate]).toBe(callback);
+        expect(mounted[C.connections]).toBeUndefined();
+        unmount();
+    });
+
     test('prototype-named effects rerun and release their last cleanup on unmount', () => {
         const log: string[] = [];
 
         class NamedEffects extends AntiHookComponent<{channel: string}> {
-            public effectKeys = (): string[] => Object.keys(this[C.effects] ?? {});
+            public effectKeys = (): unknown[] => [...(this[C.effects]?.keys() ?? [])];
             public hasEffects = (): boolean => this[C.effects] !== undefined;
 
             protected useEffects(): void {

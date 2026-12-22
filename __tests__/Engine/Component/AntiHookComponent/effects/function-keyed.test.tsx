@@ -112,6 +112,30 @@ describe('<AntiHookComponent /> effects behind a condition', () => {
 
     const selectValue = (data: {readonly value: number}): number => data.value;
 
+    test('a name equal to the function name is another effect, and unmount follows the declarations', () => {
+        const order: string[] = [];
+        const poll = () => () => { order.push('function'); };
+
+        class Both extends AntiHookComponent<IOpenProps> {
+            protected useEffects(): void {
+                this.useEffect(poll, []);
+                this.useEffect('poll', () => () => { order.push('name'); }, []);
+                if (this.props.open) this.useEffect('extra', () => () => { order.push('extra'); }, []);
+            }
+
+            render() {
+                return <div/>;
+            }
+        }
+
+        const {rerender, unmount} = render(<Both open/>);
+
+        rerender(<Both open={false}/>);
+        expect(order).toEqual(['extra']);
+        unmount();
+        expect(order).toEqual(['extra', 'function', 'name']);
+    });
+
     test('a named effect is cleaned up when it stops being declared, and runs again when it returns', () => {
         const calls: string[] = [];
 

@@ -6,8 +6,6 @@ export class C {
     public static readonly applyDescription = Symbol("component.applyDescription");
     /** Internal buildDescription slot. */
     public static readonly buildDescription = Symbol("component.buildDescription");
-    /** Internal buildRenderBoundary slot. */
-    public static readonly buildRenderBoundary = Symbol("component.buildRenderBoundary");
     /** Internal closeRenderAttempt slot. */
     public static readonly closeRenderAttempt = Symbol("component.closeRenderAttempt");
     /** Internal commitSubscriptions slot. */
@@ -24,12 +22,10 @@ export class C {
     public static readonly effects = Symbol("component.effects");
     /** Internal eventSubscriptions slot. */
     public static readonly eventSubscriptions = Symbol("component.eventSubscriptions");
-    /** Internal ensureEffects slot. */
-    public static readonly ensureEffects = Symbol("component.ensureEffects");
     /** Internal ensureTracked slot. */
     public static readonly ensureTracked = Symbol("component.ensureTracked");
-    /** Internal functionEffects slot. */
-    public static readonly functionEffects = Symbol("component.functionEffects");
+    /** Internal attemptReader slot. */
+    public static readonly attemptReader = Symbol("component.attemptReader");
     /** Internal getRenderAttempt slot. */
     public static readonly getRenderAttempt = Symbol("component.getRenderAttempt");
     /** Internal installRenderBoundary slot. */
@@ -68,6 +64,8 @@ export class C {
     public static readonly tracked = Symbol("component.tracked");
     /** Internal trackedViews slot. */
     public static readonly trackedViews = Symbol("component.trackedViews");
+    /** Internal wake slot. */
+    public static readonly wake = Symbol("component.wake");
     /** Internal uid slot. */
     public static readonly uid = Symbol("component.uid");
 }

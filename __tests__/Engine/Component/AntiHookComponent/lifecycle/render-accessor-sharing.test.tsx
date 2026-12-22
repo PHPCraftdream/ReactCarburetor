@@ -117,6 +117,97 @@ describe('render accessor sharing', () => {
         unmount();
     });
 
+    test('instances of one class share the render boundary, and each renders itself', () => {
+        class Label extends AntiHookComponent<{text: string}> {
+            public render(): React.ReactNode {
+                return this.props.text;
+            }
+        }
+
+        const first = new Label({text: 'first'});
+        const second = new Label({text: 'second'});
+
+        expect(first.render).toBe(second.render);
+        expect([first.render(), second.render()]).toEqual(['first', 'second']);
+    });
+
+    test('a render assigned to one instance does not reach the others', () => {
+        class Label extends AntiHookComponent<{own: boolean}> {
+            public constructor(props: Readonly<{own: boolean}>) {
+                super(props);
+
+                if (props.own) this.render = (): React.ReactNode => 'assigned';
+            }
+
+            public render(): React.ReactNode {
+                return 'prototype';
+            }
+        }
+
+        expect(new Label({own: true}).render()).toEqual('assigned');
+        expect(new Label({own: false}).render()).toEqual('prototype');
+    });
+
+    test('a render bound in the constructor keeps its subscriptions', () => {
+        const store = new CounterCarburetor(getCounterData());
+
+        class Bound extends AntiHookComponent {
+            public constructor(props: Readonly<object>) {
+                super(props);
+
+                this.render = this.render.bind(this);
+            }
+
+            public render(): React.ReactNode {
+                return <div className="value">{this.useCarburetor(store).value}</div>;
+            }
+        }
+
+        const {container, unmount} = render(<Bound />);
+
+        expect(store.subscriberCount()).toEqual(1);
+
+        act(() => store.incValue());
+
+        expect(container.querySelector('.value')?.textContent).toEqual('1');
+
+        unmount();
+
+        expect(store.subscriberCount()).toEqual(0);
+    });
+
+    test('an assigned render that wraps the previous one tracks the reads of both', () => {
+        const store = new CounterCarburetor(getCounterData());
+
+        class Wrapped extends AntiHookComponent {
+            public constructor(props: Readonly<object>) {
+                super(props);
+
+                const inner = this.render.bind(this);
+
+                this.render = (): React.ReactNode => {
+                    const outer = this.useCarburetor(store).other;
+
+                    return <div className="value">{outer}:{inner()}</div>;
+                };
+            }
+
+            public render(): React.ReactNode {
+                return this.useCarburetor(store).value;
+            }
+        }
+
+        const {container, unmount} = render(<Wrapped />);
+
+        act(() => store.incValue());
+        expect(container.querySelector('.value')?.textContent).toEqual('0:1');
+
+        act(() => store.incOther());
+        expect(container.querySelector('.value')?.textContent).toEqual('1:1');
+
+        unmount();
+    });
+
     test('a render override two levels deep gets its own boundary and keeps tracking reads', () => {
         const store = new CounterCarburetor(getCounterData());
 
