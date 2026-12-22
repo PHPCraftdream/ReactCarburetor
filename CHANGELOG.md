@@ -13,6 +13,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   fresh Success. A request in flight for the entry is cancelled and its awaiters resolve.
   `ResourceCache.updateAnswer(args, previous => next)` builds the answer from the current one:
   `updateAnswer(['all'], list => list?.map(replaceSaved))`; returning `undefined` changes nothing.
+- `carburetor-lint --check-suppressions <paths>` reports disable directives that cover a whole file, name no rule or
+  give no reason, and runs no rules.
 - `ResourceCache.invalidateWhere((key, entry) => boolean)` marks the matching entries stale in one publication. An
   entry the condition itself removes or replaces after picking it is left alone.
 - `keyedComputed((read, key) => ...)` returns one shared `Computed` per string or number key. A key nobody uses is
@@ -60,6 +62,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The linter follows an import alias, a namespace and a destructuring back to `computed`, `keyedComputed` and
   `storeEffect`. Before, `computed as derive` or `Engine.computed` slipped past the rules about computed bodies, and
   a renamed `storeEffect` past `require-subscription-disposal` and `prefer-store-effect`.
+- `no-react-hooks-in-components` follows a hook through more than eight aliases.
 
 ## [0.4.0] - 2026-12-07
 

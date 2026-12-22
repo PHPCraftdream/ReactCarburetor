@@ -41,11 +41,16 @@ pub struct Origin<'a> {
     pub name: &'a str,
 }
 
+/// How many links are followed before giving up: far past any real chain, and short of the stack.
+const MAX_ALIAS_DEPTH: usize = 256;
+
 /// The imports of one file, through which a called name is followed back to where it came from.
+/// One index serves every rule that asks, so each symbol is followed once per file.
 pub struct Origins<'a> {
     values: HashMap<SymbolId, Binding<'a>>,
-    /// Whether a symbol is written after its declaration, asked once per symbol.
-    reassigned: RefCell<HashMap<SymbolId, bool>>,
+    /// What each local symbol followed so far stands for; `None` also while it is being followed,
+    /// which is how a cycle of aliases ends.
+    followed: RefCell<HashMap<SymbolId, Option<Binding<'a>>>>,
 }
 
 /// Static `CommonJS` provenance; a locally shadowed require is not the module loader.
@@ -120,21 +125,8 @@ impl<'a> Origins<'a> {
         }
         Self {
             values,
-            reassigned: RefCell::new(HashMap::new()),
+            followed: RefCell::new(HashMap::new()),
         }
-    }
-
-    fn is_reassigned(&self, symbol: SymbolId, semantic: &Semantic<'a>) -> bool {
-        *self
-            .reassigned
-            .borrow_mut()
-            .entry(symbol)
-            .or_insert_with(|| {
-                semantic
-                    .scoping()
-                    .get_resolved_references(symbol)
-                    .any(|reference| reference.flags().contains(ReferenceFlags::Write))
-            })
     }
 
     /// What an identifier stands for: an import, a function this file declares, or an alias of
@@ -148,7 +140,27 @@ impl<'a> Origins<'a> {
         if let Some(binding) = self.values.get(&symbol) {
             return Some(*binding);
         }
-        if self.is_reassigned(symbol, semantic) {
+        if let Some(known) = self.followed.borrow().get(&symbol) {
+            return *known;
+        }
+        self.followed.borrow_mut().insert(symbol, None);
+        let binding = self.declaration(symbol, semantic, next);
+        self.followed.borrow_mut().insert(symbol, binding);
+        binding
+    }
+
+    /// What a local symbol's own declaration makes it; nothing when it is written again.
+    fn declaration(
+        &self,
+        symbol: SymbolId,
+        semantic: &Semantic<'a>,
+        next: usize,
+    ) -> Option<Binding<'a>> {
+        if semantic
+            .scoping()
+            .get_resolved_references(symbol)
+            .any(|reference| reference.flags().contains(ReferenceFlags::Write))
+        {
             return None;
         }
         let local = |name: &'a str| Binding {
@@ -195,7 +207,7 @@ impl<'a> Origins<'a> {
         semantic: &Semantic<'a>,
         depth: usize,
     ) -> Option<Binding<'a>> {
-        if depth >= 8 {
+        if depth >= MAX_ALIAS_DEPTH {
             return None;
         }
         let next = depth.checked_add(1)?;
@@ -249,6 +261,17 @@ impl<'a> Origins<'a> {
         semantic: &Semantic<'a>,
         names: &[&'static str],
     ) -> Option<&'static str> {
+        // A member names the export itself, so one of another name needs no following.
+        let other_member = expression
+            .get_inner_expression()
+            .as_member_expression()
+            .and_then(|member| member.static_property_name())
+            .is_some_and(|property| names.iter().all(|name| *name != property));
+
+        if other_member {
+            return None;
+        }
+
         let origin = self.call_origin(expression, semantic)?;
 
         names

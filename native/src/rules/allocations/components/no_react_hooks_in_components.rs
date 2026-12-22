@@ -68,7 +68,7 @@ struct Check<'a, 's> {
     source: &'s Source<'s>,
     semantic: &'s Semantic<'a>,
     bases: &'s Bases,
-    bindings: Origins<'a>,
+    bindings: &'s Origins<'a>,
     policy: &'s HookPolicy<'s>,
     diagnostics: Vec<Diagnostic>,
 }
@@ -202,7 +202,16 @@ impl<'a> Visit<'a> for Check<'a, '_> {
 pub fn check(program: &Program<'_>, source: &Source<'_>, bases: &Bases) -> Vec<Diagnostic> {
     let semantic = build_semantic(program);
 
-    check_with_semantic(program, source, &semantic, bases, &HookPolicy::default())
+    let origins = Origins::from_program(program);
+
+    check_with_semantic(
+        program,
+        source,
+        &semantic,
+        &origins,
+        bases,
+        &HookPolicy::default(),
+    )
 }
 
 /// Runs the rule with a semantic pass shared across rules.
@@ -210,6 +219,7 @@ pub(in crate::rules) fn check_with_semantic<'a>(
     program: &Program<'a>,
     source: &Source<'_>,
     semantic: &Semantic<'a>,
+    origins: &Origins<'a>,
     bases: &Bases,
     policy: &HookPolicy<'_>,
 ) -> Vec<Diagnostic> {
@@ -220,7 +230,7 @@ pub(in crate::rules) fn check_with_semantic<'a>(
         source,
         semantic,
         bases,
-        bindings: Origins::from_program(program),
+        bindings: origins,
         policy,
         diagnostics: Vec::new(),
     };
@@ -311,11 +321,13 @@ function Widget() {
         let parsed =
             oxc_parser::Parser::new(&allocator, source, oxc_span::SourceType::tsx()).parse();
         let semantic = build_semantic(&parsed.program);
+        let origins = Origins::from_program(&parsed.program);
 
         check_with_semantic(
             &parsed.program,
             &Source::new(std::path::Path::new("fixture.tsx"), source),
             &semantic,
+            &origins,
             &Bases::default(),
             &config.hook_policy(),
         )

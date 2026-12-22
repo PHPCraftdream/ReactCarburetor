@@ -114,7 +114,7 @@ fn has_stable_id(call: &CallExpression<'_>, scoping: &Scoping) -> bool {
 struct Check<'a, 's> {
     source: &'s Source<'s>,
     semantic: &'s Semantic<'a>,
-    origins: Origins<'a>,
+    origins: &'s Origins<'a>,
     diagnostics: Vec<Diagnostic>,
     /// Span of the expression whose value is discarded, if currently visiting it.
     discarded_expression: Option<Span>,
@@ -136,7 +136,7 @@ impl<'a> Visit<'a> for Check<'a, '_> {
                 Some(MESSAGE)
             } else if is_foreign_watch(call) {
                 Some(WATCH_MESSAGE)
-            } else if is_store_effect(call, &self.origins, self.semantic) {
+            } else if is_store_effect(call, self.origins, self.semantic) {
                 Some(STORE_EFFECT_MESSAGE)
             } else {
                 None
@@ -159,19 +159,21 @@ impl<'a> Visit<'a> for Check<'a, '_> {
 /// Runs the rule over one parsed file.
 pub fn check(program: &Program<'_>, source: &Source, _bases: &Bases) -> Vec<Diagnostic> {
     let semantic = build_semantic(program);
-    check_with_semantic(program, source, &semantic, _bases)
+    let origins = Origins::from_program(program);
+    check_with_semantic(program, source, &semantic, &origins, _bases)
 }
 
 pub(in crate::rules) fn check_with_semantic<'a>(
     program: &Program<'a>,
     source: &Source<'_>,
     semantic: &'a Semantic<'a>,
+    origins: &Origins<'a>,
     _bases: &Bases,
 ) -> Vec<Diagnostic> {
     let mut check = Check {
         source,
         semantic,
-        origins: Origins::from_program(program),
+        origins,
         diagnostics: Vec::new(),
         discarded_expression: None,
     };

@@ -290,7 +290,7 @@ provenance. Local shadowing, type-only imports and use-prefixed functions from m
 Instance methods such as `this.useCarburetor()` are not React hooks.
 
 This rule has no automatic conversion: changing component ownership requires a design decision.
-Local forwarding follows at most eight alias links. Dynamic property names and cross-module wrapper
+Local forwarding is followed through any chain of unchanged aliases. Dynamic property names and cross-module wrapper
 implementations are not inferred. It enforces a static architecture boundary, not a proof of zero
 allocations: React still allocates, and a hook-free component can allocate in its own render.
 

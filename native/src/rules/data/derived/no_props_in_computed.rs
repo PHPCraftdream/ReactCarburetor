@@ -10,7 +10,8 @@
 use oxc_ast::ast::{
     BindingPattern, CallExpression, Expression, MemberExpression, Program, VariableDeclarator,
 };
-use oxc_semantic::Semantic;
+use oxc_ast::AstKind;
+use oxc_semantic::{NodeId, Semantic};
 use oxc_span::{GetSpan, Span};
 
 use crate::rules::report;
@@ -26,6 +27,8 @@ pub const RULE: &str = "carburetor/no-props-in-computed";
 
 /// One computed call the walk is inside of.
 struct Body {
+    /// The computed call itself, to know it again on the way out.
+    call: Span,
     /// The body argument; reads in the options are not the body's.
     span: Option<Span>,
     /// The class around the call: `this` in a class declared inside the body is another instance.
@@ -37,31 +40,79 @@ struct Body {
 struct Check<'a, 's> {
     source: &'s Source<'s>,
     semantic: &'s Semantic<'a>,
-    origins: Origins<'a>,
+    origins: &'s Origins<'a>,
     diagnostics: Vec<Diagnostic>,
     /// The computed calls enclosing the walk, innermost last.
     bodies: Vec<Body>,
 }
 
+/// Whether a function is handed the `this` around it: `map(fn, this)` and alike, or `fn.bind(this)`.
+/// `ancestors` start at the function's parent.
+fn handed_outer_this<'a>(ancestors: impl Iterator<Item = AstKind<'a>>) -> bool {
+    let takes_this = |call: &CallExpression<'_>| {
+        call.arguments.iter().any(|argument| {
+            argument.as_expression().is_some_and(|argument| {
+                matches!(unwrap_expression(argument), Expression::ThisExpression(_))
+            })
+        })
+    };
+    let mut ancestors =
+        ancestors.skip_while(|kind| matches!(kind, AstKind::ParenthesizedExpression(_)));
+
+    match ancestors.next() {
+        Some(AstKind::CallExpression(call)) => takes_this(call),
+        Some(AstKind::StaticMemberExpression(member)) if member.property.name == "bind" => {
+            matches!(ancestors.next(), Some(AstKind::CallExpression(call)) if takes_this(call))
+        }
+        _ => false,
+    }
+}
+
 impl Check<'_, '_> {
+    /// Whether `this` at the node `id` is another object than the one around the computed body: an
+    /// arrow keeps it, any other function inside the body brings its own unless handed that one.
+    fn has_own_this(&self, id: NodeId, body: Span) -> bool {
+        let mut ancestors = self.semantic.nodes().ancestor_kinds(id);
+
+        while let Some(kind) = ancestors.next() {
+            let AstKind::Function(function) = kind else {
+                continue;
+            };
+
+            if !Context::within(function.span, body) {
+                return false;
+            }
+
+            if !handed_outer_this(ancestors.clone()) {
+                return true;
+            }
+        }
+
+        false
+    }
+
     /// Reports `this.props` or `this.state` read at `span`, once per computed body around it.
-    fn read(&mut self, name: &str, span: Span, context: &Context) {
+    fn read(&mut self, name: &str, span: Span, id: NodeId, context: &Context) {
         if !matches!(name, "props" | "state") {
             return;
         }
 
-        let Some(body) = self.bodies.last_mut() else {
+        let Some(outer) = self
+            .bodies
+            .last()
+            .filter(|body| !body.settled && body.class == context.class_span)
+            .and_then(|body| body.span)
+        else {
             return;
         };
 
-        if body.settled
-            || body.class != context.class_span
-            || !body.span.is_some_and(|outer| Context::within(span, outer))
-        {
+        if !Context::within(span, outer) || self.has_own_this(id, outer) {
             return;
         }
 
-        body.settled = true;
+        if let Some(body) = self.bodies.last_mut() {
+            body.settled = true;
+        }
 
         let message = format!(
             "this.{name} inside a computed body is not a dependency: when it changes, the computed \
@@ -81,8 +132,9 @@ impl<'a> Rule<'a> for Check<'a, '_> {
     }
 
     fn call(&mut self, call: &CallExpression<'a>, context: &Context) {
-        if computed_factory(call, &self.origins, self.semantic).is_some() {
+        if computed_factory(call, self.origins, self.semantic).is_some() {
             self.bodies.push(Body {
+                call: call.span,
                 span: call.arguments.first().map(|argument| argument.span()),
                 class: context.class_span,
                 settled: context.in_render || !context.in_component,
@@ -91,7 +143,11 @@ impl<'a> Rule<'a> for Check<'a, '_> {
     }
 
     fn leave_call(&mut self, call: &CallExpression<'a>, _context: &Context) {
-        if computed_factory(call, &self.origins, self.semantic).is_some() {
+        if self
+            .bodies
+            .last()
+            .is_some_and(|body| body.call == call.span)
+        {
             self.bodies.pop();
         }
     }
@@ -106,7 +162,7 @@ impl<'a> Rule<'a> for Check<'a, '_> {
         }
 
         if let Some(name) = expression.static_property_name() {
-            self.read(name, expression.span(), context);
+            self.read(name, expression.span(), expression.node_id(), context);
         }
     }
 
@@ -124,7 +180,7 @@ impl<'a> Rule<'a> for Check<'a, '_> {
 
         for property in &pattern.properties {
             if let Some(name) = property_key_name(&property.key) {
-                self.read(name, property.span, context);
+                self.read(name, property.span, declarator.node_id.get(), context);
             }
         }
     }
@@ -132,14 +188,14 @@ impl<'a> Rule<'a> for Check<'a, '_> {
 
 /// Builds this rule's state without traversing the program.
 pub(in crate::rules) fn make_rule<'a, 's>(
-    program: &'a Program<'a>,
     source: &'s Source<'s>,
     semantic: &'s Semantic<'a>,
+    origins: &'s Origins<'a>,
 ) -> impl Rule<'a> + 's {
     Check {
         source,
         semantic,
-        origins: Origins::from_program(program),
+        origins,
         diagnostics: Vec::new(),
         bodies: Vec::new(),
     }
@@ -148,8 +204,9 @@ pub(in crate::rules) fn make_rule<'a, 's>(
 /// Runs the rule over one parsed file.
 pub fn check(program: &Program<'_>, source: &Source, bases: &Bases) -> Vec<Diagnostic> {
     let semantic = build_semantic(program);
+    let origins = Origins::from_program(program);
 
-    walk_rule(program, make_rule(program, source, &semantic), bases)
+    walk_rule(program, make_rule(source, &semantic, &origins), bases)
 }
 
 #[cfg(test)]
@@ -225,6 +282,37 @@ class Row extends AntiHookComponent {
 ";
 
         assert_eq!(lines(&diagnose(source, check)), [4, 5]);
+    }
+
+    #[test]
+    fn a_function_inside_the_body_has_a_this_of_its_own() {
+        for body in [
+            "read(store).rows.map(function (row) { return row.value * this.props.factor; }, {})",
+            "({ get x() { return this.props.id; } }).x",
+            "read(store).rows.map(function () { const {props} = this; return props; })",
+            "read(store).rows.map(function () { return [1].map(() => this.state.a); })",
+        ] {
+            let source = field(&format!("    a = computed((read) => {body});"));
+
+            assert_eq!(lines(&diagnose(&source, check)), CLEAN, "{body}");
+        }
+
+        let function_body = field("    a = computed(function (read) { return this.props.id; });");
+
+        assert_eq!(lines(&diagnose(&function_body, check)), CLEAN);
+    }
+
+    #[test]
+    fn a_function_handed_the_outer_this_reads_the_components_props() {
+        for body in [
+            "read(store).rows.map(function () { return this.props.factor; }, this)",
+            "read(store).rows.map(function () { return this.props.factor; }.bind(this))",
+            "read(store).rows.map((function () { return this.state.factor; }).bind(this))",
+        ] {
+            let source = field(&format!("    a = computed((read) => {body});"));
+
+            assert_eq!(lines(&diagnose(&source, check)), [2], "{body}");
+        }
     }
 
     #[test]

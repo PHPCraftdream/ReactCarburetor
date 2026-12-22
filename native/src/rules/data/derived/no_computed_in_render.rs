@@ -23,7 +23,7 @@ pub const RULE: &str = "carburetor/no-computed-in-render";
 struct Check<'a, 's> {
     source: &'s Source<'s>,
     semantic: &'s Semantic<'a>,
-    origins: Origins<'a>,
+    origins: &'s Origins<'a>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -37,7 +37,7 @@ impl<'a> Rule<'a> for Check<'a, '_> {
             return;
         }
 
-        let Some(factory) = computed_factory(call, &self.origins, self.semantic) else {
+        let Some(factory) = computed_factory(call, self.origins, self.semantic) else {
             return;
         };
 
@@ -55,14 +55,14 @@ impl<'a> Rule<'a> for Check<'a, '_> {
 
 /// Builds this rule's state without traversing the program.
 pub(in crate::rules) fn make_rule<'a, 's>(
-    program: &'a Program<'a>,
     source: &'s Source<'s>,
     semantic: &'s Semantic<'a>,
+    origins: &'s Origins<'a>,
 ) -> impl Rule<'a> + 's {
     Check {
         source,
         semantic,
-        origins: Origins::from_program(program),
+        origins,
         diagnostics: Vec::new(),
     }
 }
@@ -70,8 +70,9 @@ pub(in crate::rules) fn make_rule<'a, 's>(
 /// Runs the rule over one parsed file.
 pub fn check(program: &Program<'_>, source: &Source, bases: &Bases) -> Vec<Diagnostic> {
     let semantic = build_semantic(program);
+    let origins = Origins::from_program(program);
 
-    walk_rule(program, make_rule(program, source, &semantic), bases)
+    walk_rule(program, make_rule(source, &semantic, &origins), bases)
 }
 
 #[cfg(test)]
@@ -178,6 +179,22 @@ class Row extends AntiHookComponent {
 ";
 
         assert_eq!(lines(&diagnose(source, check)), CLEAN);
+    }
+
+    #[test]
+    fn a_long_chain_of_aliases_is_followed_and_a_cycle_ends() {
+        let mut source = String::from("import {computed as c0} from '@react-carburetor/core';\n");
+
+        for index in 1..=20 {
+            source.push_str(&format!("const c{index} = c{};\n", index - 1));
+        }
+
+        source.push_str("const a = b;\nconst b = a;\n");
+        source.push_str(
+            "class Row extends AntiHookComponent {\n    render() { a(run); return c20(run); }\n}\n",
+        );
+
+        assert_eq!(lines(&diagnose(&source, check)), [25]);
     }
 
     #[test]

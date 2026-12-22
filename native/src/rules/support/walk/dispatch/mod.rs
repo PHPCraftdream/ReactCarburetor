@@ -43,6 +43,10 @@ pub(super) fn run(
         .iter()
         .any(|rule| config.severity(rule) != Severity::Off)
         .then(|| support::closures::build_semantic(program));
+    // One index of the imports for every rule that follows a name back to its module.
+    let origins = semantic
+        .as_ref()
+        .map(|_| support::names::origins::Origins::from_program(program));
 
     let mut buckets: Vec<Vec<Diagnostic>> = (0..REGISTRY.len()).map(|_| Vec::new()).collect();
     // One analysis per member serves both allocation rules; it lives as long as the walk below.
@@ -163,20 +167,20 @@ pub(super) fn run(
             )),
             data::derived::no_computed_in_render::RULE => {
                 Some(Box::new(data::derived::no_computed_in_render::make_rule(
-                    program,
                     source,
                     semantic
                         .as_ref()
                         .expect("enabled rule has shared semantics"),
+                    origins.as_ref().expect("enabled rule has shared semantics"),
                 )))
             }
             data::derived::no_props_in_computed::RULE => {
                 Some(Box::new(data::derived::no_props_in_computed::make_rule(
-                    program,
                     source,
                     semantic
                         .as_ref()
                         .expect("enabled rule has shared semantics"),
+                    origins.as_ref().expect("enabled rule has shared semantics"),
                 )))
             }
             data::reads::no_computed_get_in_render::RULE => Some(Box::new(
@@ -193,11 +197,11 @@ pub(super) fn run(
             )),
             data::reads::no_computed_get_in_computed::RULE => Some(Box::new(
                 data::reads::no_computed_get_in_computed::make_rule(
-                    program,
                     source,
                     semantic
                         .as_ref()
                         .expect("enabled rule has shared semantics"),
+                    origins.as_ref().expect("enabled rule has shared semantics"),
                 ),
             )),
             _ => None,
@@ -214,6 +218,7 @@ pub(super) fn run(
                 program,
                 source,
                 semantic.as_ref(),
+                origins.as_ref(),
                 config,
                 &bases,
             ));
@@ -322,9 +327,11 @@ pub(super) fn configured(
             source,
             &config.no_parent_import_roots(),
         ),
-        style::tsdoc::require_tsdoc::RULE => {
-            style::tsdoc::require_tsdoc::check_with_options(program, source, &config.require_tsdoc())
-        }
+        style::tsdoc::require_tsdoc::RULE => style::tsdoc::require_tsdoc::check_with_options(
+            program,
+            source,
+            &config.require_tsdoc(),
+        ),
         classes::require_function_class::RULE => {
             classes::require_function_class::check_with_config(program, source, config)
         }

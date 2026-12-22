@@ -495,45 +495,30 @@ pub(super) fn run_sequential(
         config.extra_component_bases(),
         config.extra_store_bases(),
     );
-    let method_severity = config.severity(allocations::require_method_for_closure::RULE);
-    let module_severity = config.severity(allocations::require_module_function::RULE);
-    let handler_severity = config.severity(lifecycle::no_handler_created_in_render::RULE);
-    let function_severity = config.severity(lifecycle::no_function_in_render::RULE);
-    let memo_severity = config.severity(data::interop::no_memo_over_store_read::RULE);
-    let selector_severity = config.severity(data::interop::no_capturing_hook_selector::RULE);
-    let closure_severity = config.severity(allocations::no_closure_in_update::RULE);
-    let hoisted_severity = config.severity(allocations::require_hoisted_constant::RULE);
-    let transaction_severity = config.severity(boundaries::no_async_transaction::RULE);
-    let effect_severity = config.severity(effects::no_async_effect::RULE);
-    let hooks_severity = config.severity(allocations::no_react_hooks_in_components::RULE);
-    let store_write_severity = config.severity(data::writes::no_store_write_in_render::RULE);
-    let disposal_severity = config.severity(boundaries::require_subscription_disposal::RULE);
-    let export_severity = config.severity(boundaries::one_export_per_file::RULE);
     // One semantic pass for every rule that reads scopes or symbols; stores and ordinary
     // classes are in its scope too, so no component-marker dependency applies.
-    let shared_semantic = if [
-        method_severity,
-        module_severity,
-        handler_severity,
-        function_severity,
-        memo_severity,
-        selector_severity,
-        closure_severity,
-        hoisted_severity,
-        transaction_severity,
-        effect_severity,
-        hooks_severity,
-        store_write_severity,
-        disposal_severity,
-        export_severity,
+    let shared_semantic = [
+        allocations::require_method_for_closure::RULE,
+        allocations::require_module_function::RULE,
+        lifecycle::no_handler_created_in_render::RULE,
+        lifecycle::no_function_in_render::RULE,
+        data::interop::no_memo_over_store_read::RULE,
+        data::interop::no_capturing_hook_selector::RULE,
+        allocations::no_closure_in_update::RULE,
+        allocations::require_hoisted_constant::RULE,
+        boundaries::no_async_transaction::RULE,
+        effects::no_async_effect::RULE,
+        allocations::no_react_hooks_in_components::RULE,
+        data::writes::no_store_write_in_render::RULE,
+        boundaries::require_subscription_disposal::RULE,
+        boundaries::one_export_per_file::RULE,
     ]
     .iter()
-    .any(|severity| *severity != Severity::Off)
-    {
-        Some(crate::rules::support::closures::build_semantic(program))
-    } else {
-        None
-    };
+    .any(|rule| config.severity(rule) != Severity::Off)
+    .then(|| crate::rules::support::closures::build_semantic(program));
+    let shared_origins = shared_semantic
+        .as_ref()
+        .map(|_| support::names::origins::Origins::from_program(program));
 
     for (rule, check, _) in REGISTRY {
         let severity = config.severity(rule);
@@ -561,6 +546,7 @@ pub(super) fn run_sequential(
                 program,
                 source,
                 shared_semantic.as_ref(),
+                shared_origins.as_ref(),
                 config,
                 &bases,
             ),

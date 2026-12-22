@@ -109,7 +109,7 @@ impl<'a> Visit<'a> for Watches<'a, '_> {
 struct Check<'a, 's> {
     source: &'s Source<'s>,
     semantic: &'s Semantic<'a>,
-    origins: Origins<'a>,
+    origins: &'s Origins<'a>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -118,7 +118,7 @@ impl<'a> Check<'a, '_> {
         let mut watches = Watches {
             source: self.source,
             semantic: self.semantic,
-            origins: &self.origins,
+            origins: self.origins,
             diagnostics: Vec::new(),
             message: MESSAGE,
             nested: true,
@@ -143,7 +143,7 @@ impl<'a> Check<'a, '_> {
             let mut watches = Watches {
                 source: self.source,
                 semantic: self.semantic,
-                origins: &self.origins,
+                origins: self.origins,
                 diagnostics: Vec::new(),
                 message,
                 nested,
@@ -208,7 +208,7 @@ impl<'a> Check<'a, '_> {
 pub fn check(program: &Program<'_>, source: &Source<'_>, _bases: &Bases) -> Vec<Diagnostic> {
     let semantic = build_semantic(program);
 
-    check_with_semantic(program, source, &semantic)
+    check_with_semantic(program, source, &semantic, &Origins::from_program(program))
 }
 
 /// Runs the rule with a semantic pass shared across rules.
@@ -216,11 +216,12 @@ pub(in crate::rules) fn check_with_semantic<'a>(
     program: &Program<'a>,
     source: &Source<'_>,
     semantic: &Semantic<'a>,
+    origins: &Origins<'a>,
 ) -> Vec<Diagnostic> {
     let mut check = Check {
         source,
         semantic,
-        origins: Origins::from_program(program),
+        origins,
         diagnostics: Vec::new(),
     };
 

@@ -10,6 +10,7 @@
 
 use oxc_ast::ast::{Argument, CallExpression, FormalParameters, Program};
 use oxc_semantic::Semantic;
+use oxc_span::Span;
 
 use crate::rules::report;
 use crate::rules::support::bases::Bases;
@@ -51,12 +52,13 @@ fn first_parameter_name<'a>(parameters: &'a FormalParameters<'a>) -> Option<&'a 
 struct Check<'a, 's> {
     source: &'s Source<'s>,
     semantic: &'s Semantic<'a>,
-    origins: Origins<'a>,
+    origins: &'s Origins<'a>,
     diagnostics: Vec<Diagnostic>,
     /// The readers of the `computed(...)` calls currently enclosing the walk, innermost last. An
     /// entry is `None` when the body named no reader, which still makes the body a computed body.
-    /// Owned, because a borrow out of the arena would have to outlive the visit that reads it.
-    readers: Vec<Option<String>>,
+    /// Owned, because a borrow out of the arena would have to outlive the visit that reads it. The
+    /// span is the computed call's, to know it again on the way out.
+    readers: Vec<(Span, Option<String>)>,
 }
 
 impl<'a> Rule<'a> for Check<'a, '_> {
@@ -65,15 +67,20 @@ impl<'a> Rule<'a> for Check<'a, '_> {
     }
 
     fn call(&mut self, call: &CallExpression<'a>, _context: &Context) {
-        if computed_factory(call, &self.origins, self.semantic).is_some() {
-            self.readers.push(reader_name(call).map(str::to_string));
+        if computed_factory(call, self.origins, self.semantic).is_some() {
+            self.readers
+                .push((call.span, reader_name(call).map(str::to_string)));
         } else {
             self.check(call);
         }
     }
 
     fn leave_call(&mut self, call: &CallExpression<'a>, _context: &Context) {
-        if computed_factory(call, &self.origins, self.semantic).is_some() {
+        if self
+            .readers
+            .last()
+            .is_some_and(|(open, _)| *open == call.span)
+        {
             self.readers.pop();
         }
     }
@@ -107,7 +114,7 @@ impl Check<'_, '_> {
                 .readers
                 .iter()
                 .rev()
-                .any(|reader| reader.as_deref() == receiver)
+                .any(|(_, reader)| reader.as_deref() == receiver)
         {
             return;
         }
@@ -126,20 +133,21 @@ impl Check<'_, '_> {
 /// Runs the rule over one parsed file.
 pub fn check(program: &Program<'_>, source: &Source, bases: &Bases) -> Vec<Diagnostic> {
     let semantic = build_semantic(program);
+    let origins = Origins::from_program(program);
 
-    walk_rule(program, make_rule(program, source, &semantic), bases)
+    walk_rule(program, make_rule(source, &semantic, &origins), bases)
 }
 
 /// Creates the rule's per-file state for a shared walk.
 pub(in crate::rules) fn make_rule<'a, 's>(
-    program: &'a Program<'a>,
     source: &'s Source<'s>,
     semantic: &'s Semantic<'a>,
+    origins: &'s Origins<'a>,
 ) -> impl Rule<'a> + 's {
     Check {
         source,
         semantic,
-        origins: Origins::from_program(program),
+        origins,
         diagnostics: Vec::new(),
         readers: Vec::new(),
     }
@@ -159,7 +167,8 @@ mod tests {
 
     #[test]
     fn a_direct_read_inside_a_keyed_computed_is_reported() {
-        let direct = "const row = keyedComputed((read, id) => {\n    return store.getData()[id];\n});\n";
+        let direct =
+            "const row = keyedComputed((read, id) => {\n    return store.getData()[id];\n});\n";
         let tracked = "const row = keyedComputed((read, id) => read(store)[id]);\n";
 
         assert_eq!(lines(&diagnose(direct, check)), [2]);

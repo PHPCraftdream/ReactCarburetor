@@ -2,6 +2,7 @@
 //! them is off.
 
 use super::*;
+use crate::rules::support::names::origins::Origins;
 
 /// Runs the rules that share one semantic pass; `None` means every one of them is off.
 pub(super) fn check_with_shared<'a>(
@@ -9,10 +10,11 @@ pub(super) fn check_with_shared<'a>(
     program: &'a Program<'a>,
     source: &Source<'_>,
     semantic: Option<&'a oxc_semantic::Semantic<'a>>,
+    origins: Option<&Origins<'a>>,
     config: &Config,
     bases: &'a support::bases::Bases,
 ) -> Vec<Diagnostic> {
-    let Some(semantic) = semantic else {
+    let (Some(semantic), Some(origins)) = (semantic, origins) else {
         return Vec::new();
     };
     match rule {
@@ -61,13 +63,14 @@ pub(super) fn check_with_shared<'a>(
             effects::no_async_effect::check_with_semantic(program, source, semantic)
         }
         effects::prefer_store_effect::RULE => {
-            effects::prefer_store_effect::check_with_semantic(program, source, semantic)
+            effects::prefer_store_effect::check_with_semantic(program, source, semantic, origins)
         }
         allocations::no_react_hooks_in_components::RULE => {
             allocations::no_react_hooks_in_components::check_with_semantic(
                 program,
                 source,
                 semantic,
+                origins,
                 bases,
                 &config.hook_policy(),
             )
@@ -82,7 +85,7 @@ pub(super) fn check_with_shared<'a>(
         }
         boundaries::require_subscription_disposal::RULE => {
             boundaries::require_subscription_disposal::check_with_semantic(
-                program, source, semantic, bases,
+                program, source, semantic, origins, bases,
             )
         }
         _ => Vec::new(),
