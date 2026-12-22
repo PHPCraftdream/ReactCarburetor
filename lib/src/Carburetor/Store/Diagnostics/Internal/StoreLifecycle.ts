@@ -1,5 +1,6 @@
 import type {ITestClock} from '../../../../Testing/ITestClock';
 import {sharedSingleton} from '../../Utils/sharedSingleton';
+import {noop} from '../../Utils/Graph/Events/noop';
 /** A pending owned timer, re-homable between global and clock timelines. */
 interface TimerEntry {
     task: () => void;
@@ -9,8 +10,6 @@ interface TimerEntry {
     clockId?: number;
     globalId?: ReturnType<typeof setTimeout>;
 }
-/** The disposer of a finalizer that was never registered. */
-const noop = (): void => {};
 /** What is kept for one store: lazy signal, owned timers, disposed flag. */
 interface IStoreState {
     disposed: boolean;

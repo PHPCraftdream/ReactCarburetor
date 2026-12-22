@@ -10,6 +10,12 @@ import {readFallback} from './Persist/ReadFallback';
 import {readVersioned} from './Persist/ReadVersioned';
 import {reportRestoreFailure} from './Persist/ReportRestoreFailure';
 
+/** Whether a partition is anything but a plain top-level name.
+ *
+ * @param branch - candidate partition from the options
+ */
+const isInvalidBranch = (branch: unknown): boolean => typeof branch !== 'string' || branch.includes('.');
+
 /** Keeps a carburetor mirrored in a storage: loads the stored state once on connect, then
  * writes its wire form (`toJSON()`) on every change. Returns a disposer that stops the mirroring.
  *
@@ -123,7 +129,7 @@ export const persist = <T extends object>(
         if (!Array.isArray(partitions) || partitions.length === 0) {
             throw new RangeError("persist: partitions must be a non-empty array of top-level branch names");
         }
-        if (partitions.some((branch: string) => typeof branch !== "string" || branch.includes("."))) {
+        if (partitions.some(isInvalidBranch)) {
             throw new RangeError('persist: partitions must be plain top-level names without the "." path separator');
         }
         if (new Set(partitions).size !== partitions.length) {

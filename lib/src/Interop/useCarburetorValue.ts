@@ -364,9 +364,8 @@ export const useCarburetorValue = <T extends object, R>(
     // selector last read against what is subscribed, and a stable read set costs nothing but
     // that comparison.
     const result = useSyncExternalStore(subscribe, getSnapshot, getSnapshot) as TReadonly<R>;
-    // Engine snapshot metadata, filled synchronously by getSnapshot above; not a UI ref dependency.
     // Capture now rather than in the effect, where a later abandoned attempt could overwrite the cache.
-    // oxlint-disable-next-line react/refs
+    // oxlint-disable-next-line react/refs -- Snapshot metadata getSnapshot has just filled, not a UI ref.
     const wantsTargets = cache.current?.copies !== undefined;
     useCommitEffect(() => {
         // Capture this render's verdict: notifications cannot publish an abandoned render's ledger.

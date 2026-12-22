@@ -32,7 +32,7 @@ the list from there.
    eight platform-binary legs. The Release workflow starts that run itself when the commit
    has none. Before that, from a clean checkout: `npm ci`, `npm run build`, build the native
    linter with `cargo build --release --locked` from `native/`, then `npm run typecheck`,
-   `npm run lint`, `npm run check:layout` and `npm test`.
+   `npm run lint`, `npm run check:layout`, `npm run check:suppressions` and `npm test`.
 3. Inspect `npm pack --dry-run --json` for the root library, the launcher under
    `npm/lint`, and each platform package. Every tarball must include
    `LICENSE`, `LICENSE-MIT`, and `LICENSE-APACHE`. The platform tarballs must

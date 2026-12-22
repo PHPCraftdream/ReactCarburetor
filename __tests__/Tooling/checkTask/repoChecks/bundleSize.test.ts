@@ -1,4 +1,4 @@
-import {checkBudgets} from '../../../scripts/checks/bundleSize/checkBudgets.mjs';
+import {checkBudgets} from '../../../../scripts/checks/bundleSize/checkBudgets.mjs';
 
 const budgets = {counter: {maxGzip: 1000}, everything: {maxGzip: 2000}};
 const measured = (counter: number, everything: number) => ({

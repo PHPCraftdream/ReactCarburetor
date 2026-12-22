@@ -1,5 +1,6 @@
 import {TDisposer} from "../../../../Models/Base";
 import {reportDeliveryFailure} from "../../../Diagnostics/reportDeliveryFailure";
+import {noop} from "./noop";
 
 interface IEventListener {
     callback: (payload: never) => void;
@@ -19,7 +20,7 @@ export class StoreEvents<TEvents extends object> {
      * @param listener - callback receiving the event payload
      */
     public on<K extends keyof TEvents>(name: K, listener: (payload: TEvents[K]) => void): TDisposer {
-        if (this.disposed) return (): void => {};
+        if (this.disposed) return noop;
         const listeners = this.listeners ??= new Map();
         let group = listeners.get(name);
         if (!group) listeners.set(name, group = new Set());
@@ -53,8 +54,11 @@ export class StoreEvents<TEvents extends object> {
     /** Cancels listeners and makes previously captured callbacks inert. */
     public dispose(): void {
         this.disposed = true;
-        this.listeners?.forEach(group => group.forEach(record => { record.active = false; }));
-        this.listeners?.clear();
+        if (!this.listeners) return;
+        for (const group of this.listeners.values()) {
+            for (const record of group) record.active = false;
+        }
+        this.listeners.clear();
         this.listeners = undefined;
     }
 }

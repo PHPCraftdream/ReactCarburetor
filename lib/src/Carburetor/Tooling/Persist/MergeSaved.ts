@@ -10,6 +10,13 @@ const plain = (value: unknown): value is TRecord => {
     return prototype === Object.prototype || prototype === null;
 };
 
+/** Whether the record itself, not its prototype, has the key.
+ *
+ * @param target - record to look at
+ * @param key - property name
+ */
+const own = (target: TRecord, key: string): boolean => Object.prototype.hasOwnProperty.call(target, key);
+
 /** Merges saved data and current defaults, optionally dropping unknown keys.
  *
  * @param saved - persisted value
@@ -25,7 +32,6 @@ export const mergeSaved = (
 ): unknown => {
     if (!plain(saved) || !plain(current) || Object.keys(current).length === 0) return saved;
     const result: TRecord = Object.create(Object.getPrototypeOf(current));
-    const own = (target: TRecord, key: string): boolean => Object.prototype.hasOwnProperty.call(target, key);
     const put = (key: string, value: unknown): void => {
         Object.defineProperty(result, key, {value, enumerable: true, configurable: true, writable: true});
     };

@@ -6,13 +6,11 @@ import {join, relative, sep} from 'node:path';
  *
  *   - at most seven entries per directory, files and subdirectories together;
  *   - at most 600 physical lines per code file;
- *   - one export per file, except type files — named `Models.*` or living in a `Models/` directory —
- *     and `index` barrels, which group types and re-exports respectively.
+ *   - a type exported next to anything else belongs in a type file: one named `Models.*` or living in
+ *     a `Models/` directory. `index` barrels and test support files are exempt.
  *
- * All are about navigability, and all are easy to break by accident while adding a file. The
- * export count is counted syntactically — `export const`, `export class`, `export function`,
- * `export default`, `export type`, `export interface`, `export enum` at the start of a line — which
- * is enough for the conventions this repository actually follows.
+ * All are about navigability, and all are easy to break by accident while adding a file. How many
+ * values a file exports is the linter's question: `carburetor/one-export-per-file` in `.oxlintrc.json`.
  */
 const ROOTS = [
     'lib/src', 'plugin/src', 'plugin/__fixtures__',
@@ -21,7 +19,7 @@ const ROOTS = [
 const STANDALONE_CODE_FILES = [
     'rslib.config.ts', 'rstest.config.ts', 'lib/rsbuild.config.ts', 'plugin/lint.d.ts',
 ];
-// The one-export rule exists for library code. Examples may export several names — tests import
+// The export rule exists for library code. Examples may export several names — tests import
 // them directly instead of going through facade objects.
 const EXPORT_ROOTS = new Set(['lib/src', 'plugin/src', '__tests__']);
 const MAX_ENTRIES = 7;
@@ -47,7 +45,8 @@ const BARREL_FILES = /^index\.(ts|tsx|mts)$/;
 const TEST_SUPPORT_FILES = /^(support|fixtures|helpers)\.(ts|tsx|mts)$/;
 const SOURCE_FILES = /\.(ts|tsx|mts)$/;
 const CODE_FILES = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|rs)$/;
-const EXPORT_LINE = /^export\s+(const|class|function|default|type|interface|enum|abstract)\b/;
+const EXPORT_LINE = /^export\b/;
+const TYPE_EXPORT_LINE = /^export\s+(declare\s+)?(type|interface)\b/;
 
 const problems = [];
 
@@ -62,26 +61,11 @@ const checkLines = (file) => {
     }
 };
 
-const countExports = (file) => {
-    const source = readFileSync(file, 'utf8');
-    const names = new Set();
+/** Whether a file exports a type next to anything else, which only a `Models` file may do. */
+const mixesTypes = (file) => {
+    const exported = readFileSync(file, 'utf8').split('\n').filter((line) => EXPORT_LINE.test(line));
 
-    source.split('\n').forEach((line) => {
-        const match = EXPORT_LINE.exec(line);
-
-        if (!match) {
-            return;
-        }
-
-        // A declaration split over lines still starts on one; the name follows the keyword.
-        const name = line.replace(/^export\s+(abstract\s+)?(const|class|function|type|interface|enum)\s+/, '')
-            .replace(/^default\s+/, 'default ')
-            .split(/[\s<(:={]/)[0];
-
-        names.add(name || match[1]);
-    });
-
-    return names.size;
+    return exported.length > 1 && exported.some((line) => TYPE_EXPORT_LINE.test(line));
 };
 
 const walk = (directory, root) => {
@@ -119,10 +103,9 @@ const walk = (directory, root) => {
             return;
         }
 
-        const exported = countExports(full);
-
-        if (exported > 1) {
-            problems.push(`${relative('.', full).split(sep).join('/')}: ${exported} exports, expected one`);
+        if (mixesTypes(full)) {
+            problems.push(`${relative('.', full).split(sep).join('/')}: a type exported beside another export, `
+                + 'move it to Models.ts');
         }
     });
 };
@@ -136,4 +119,4 @@ if (problems.length > 0) {
 }
 
 console.log(`Layout check passed: at most ${MAX_ENTRIES} entries per directory, `
-    + `${MAX_LINES} lines per code file, one export per file.`);
+    + `${MAX_LINES} lines per code file, exported types in Models files.`);

@@ -73,6 +73,26 @@
     "overrides": [
         {
             "files": [
+                "lib/src/**",
+                "plugin/src/**",
+                "__tests__/**"
+            ],
+            "rules": {
+                "carburetor/one-export-per-file": "error"
+            }
+        },
+        {
+            "files": [
+                "**/Models.{ts,mts}",
+                "**/Models/**",
+                "__tests__/**/{support,fixture,fixtures,helpers}.{ts,tsx,mts,mjs}"
+            ],
+            "rules": {
+                "carburetor/one-export-per-file": "off"
+            }
+        },
+        {
+            "files": [
                 "examples/**"
             ],
             "rules": {
@@ -87,6 +107,11 @@
             ],
             "rules": {
                 "carburetor/require-tsdoc": "off",
+                "carburetor/no-direct-data-write": "off",
+                "carburetor/no-untrackable-draft-mutation": "off",
+                "carburetor/no-untrackable-store-data": "off",
+                "carburetor/require-method-for-closure": "off",
+                "carburetor/require-subscription-disposal": "off",
                 "carburetor/no-memo-over-store-read": "off",
                 "carburetor/no-capturing-hook-selector": "off",
                 "carburetor/no-function-in-render": "off",
@@ -103,12 +128,28 @@
                 "native/src/**"
             ],
             "rules": {
+                "carburetor/no-direct-data-write": "off",
+                "carburetor/no-handler-created-in-render": "off",
+                "carburetor/no-untrackable-draft-mutation": "off",
+                "carburetor/no-untrackable-store-data": "off",
+                "carburetor/require-method-for-closure": "off",
+                "carburetor/require-subscription-disposal": "off",
                 "carburetor/no-memo-over-store-read": "off",
                 "carburetor/no-capturing-hook-selector": "off",
                 "carburetor/no-function-in-render": "off",
                 "carburetor/no-closure-in-update": "off",
                 "carburetor/prefer-function-component": "off",
                 "carburetor/no-react-hooks-in-components": "off",
+                "carburetor/require-module-function": "off"
+            }
+        },
+        {
+            "files": [
+                "plugin/**",
+                "npm/**",
+                "benchmarks/**"
+            ],
+            "rules": {
                 "carburetor/require-module-function": "off"
             }
         }

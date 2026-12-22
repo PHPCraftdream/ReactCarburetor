@@ -43,6 +43,7 @@ import {
 import {S} from "./Diagnostics/Internal/StoreIdentity";
 import {StoreEvents} from "./Utils/Graph/Events/StoreEvents";
 import {CARBURETOR_EVENT_TYPES} from "./Utils/Graph/Events/EventTypes";
+import {noop} from "./Utils/Graph/Events/noop";
 import {updateBatch} from "./Transaction/UpdateBatchInstance";
 import {READS_TRANSFER} from "./Paths/Markers/ReadsTransferBrand";
 import {READS_RETAIN} from "./Paths/Markers/RetainDeliveryBrand";
@@ -147,9 +148,8 @@ export class Carburetor<T extends object, TEvents extends object = {}> implement
      * @param listener - callback receiving the event payload
      */
     public on<K extends keyof TEvents>(name: K, listener: (payload: TEvents[K]) => void): TDisposer {
-        if (this.#disposed) return (): void => {};
-        const hub = this.#eventHub ??= new StoreEvents<TEvents>();
-        return hub.on(name, listener);
+        if (this.#disposed) return noop;
+        return (this.#eventHub ??= new StoreEvents<TEvents>()).on(name, listener);
     }
     /** Dispose once; events close before the abort, and subscription owners still unsubscribe. */
     public dispose(): void {

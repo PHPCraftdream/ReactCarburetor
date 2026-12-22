@@ -32,7 +32,7 @@ vulnerabilities privately using the [security policy](SECURITY.md), not a public
 
 ## Project layout
 
-Three structural rules keep the tree navigable:
+These structural rules keep the tree navigable:
 
 - **One export per file.** A file carries a single class, function, constant or enum, and is
   named after it. The exceptions are `Models.ts` files (and the `Models/` folder), which group
@@ -48,8 +48,15 @@ Three structural rules keep the tree navigable:
 - **At most 600 physical lines per code file.** This includes tests and native Rust code; split
   large files by responsibility. Documentation, dependencies and generated output are excluded.
 
-All three rules are checked by `npm run check:layout`, which runs in CI — they are enforced rather than
-remembered.
+All of them run in CI, so they are enforced rather than remembered. `npm run check:layout` checks the
+directory and file sizes, and that a type exported next to anything else sits in a `Models` file. How many
+values a file exports is checked by the lint rule `one-export-per-file`, switched on for `lib/src`,
+`plugin/src` and `__tests__` in `.oxlintrc.json`.
+
+**Lint warnings fail the run.** `npm run lint` passes `--deny-warnings`: fix the finding, or switch the rule off
+for a directory in `.oxlintrc.json` when its code breaks the rule on purpose, as the tests and perf scenarios
+do. In `lib/src` and `plugin/src` a suppression covers one line, names its rules and gives a reason after
+` -- `; `npm run check:suppressions` checks that.
 
 **Dependency direction** is checked on the import graph of `lib/src` by `npm run check:architecture`, also in CI:
 the engine entry (`Engine/index.ts`) reaches no React, the engine layers never import the React layer, the
@@ -236,8 +243,9 @@ cargo build --release --manifest-path native/Cargo.toml
 npm ci
 npm run build        # Rslib: bundleless library, bundled lint plugin, declarations via tsgo
 npm run typecheck    # TypeScript 7, library and plugin
-npm run lint         # oxlint: native rules, type-aware rules, and this project's own 26 (one opt-in)
-npm run check:layout # the three structural rules above
+npm run lint         # oxlint: native rules, type-aware rules, and this project's own; warnings fail too
+npm run check:layout # the structural rules above
+npm run check:suppressions # suppressions in shipped code are narrow and explained
 npm run check:size   # gzip size of typical imports against scripts/checks/bundleSize/budgets.json (after a build)
 npm run check:architecture # who may depend on whom in lib/src
 npm test             # Rstest + @testing-library/react

@@ -3,6 +3,7 @@ import {TUpdateTraceListener} from './TraceListener';
 import {traceListeners} from './Internal/listeners';
 import {metadata} from './Internal/metadata';
 import {IS_DEVELOPMENT} from '../Utils/DevelopmentFlag';
+import {noop} from '../Utils/Graph/Events/noop';
 
 declare const process: {env: {NODE_ENV?: string}};
 
@@ -91,7 +92,7 @@ export class Diagnostics {
                 if (traceListeners.registrations.size === 0) traceListeners.epoch++;
             };
         }
-        return (): void => undefined;
+        return noop;
     }
 
     /** Whether callback tracing currently has active registrations. */
@@ -165,7 +166,7 @@ Consider computed values for derived data, connectSelection for narrow component
      */
     public report(message: string): void {
         if (!this.enabled) return;
-        // eslint-disable-next-line no-console
+        // eslint-disable-next-line no-console -- The one place that prints; users switch it off through `enabled`.
         console.error('Carburetor: ' + message);
     }
 }

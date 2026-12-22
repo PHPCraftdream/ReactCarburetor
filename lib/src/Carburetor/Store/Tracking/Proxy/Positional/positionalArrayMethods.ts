@@ -71,6 +71,9 @@ const toIndex = (value: unknown): number => {
 const clampIndex = (value: number, length: number): number =>
     value < 0 ? Math.max(length + value, 0) : Math.min(value, length);
 
+/** The check of a window that needs none: whatever the native call did stays inside it. */
+const anyOutcome = (): boolean => true;
+
 /** The `splice` window: slot-replacement touches `[start, start + count)`, everything else the tail. */
 const spliceWindow = (args: unknown[], length: number): IPositionalWindow => {
     const start = clampIndex(toIndex(args[0]), length);
@@ -87,14 +90,14 @@ const spliceWindow = (args: unknown[], length: number): IPositionalWindow => {
                 && source.length === oldLength,
         };
     }
-    return {start, end: Number.MAX_SAFE_INTEGER, verify: () => true};
+    return {start, end: Number.MAX_SAFE_INTEGER, verify: anyOutcome};
 };
 
 /** The `fill` window is exactly the filled range; an omitted or undefined end is the length. */
 const fillWindow = (args: unknown[], length: number): IPositionalWindow => ({
     start: clampIndex(toIndex(args[1]), length),
     end: clampIndex(args[2] === undefined ? length : toIndex(args[2]), length),
-    verify: () => true,
+    verify: anyOutcome,
 });
 
 /** The `copyWithin` window is the target range of the copied span. */
@@ -103,7 +106,7 @@ const copyWithinWindow = (args: unknown[], length: number): IPositionalWindow =>
     const from = clampIndex(toIndex(args[1]), length);
     const to = clampIndex(args[2] === undefined ? length : toIndex(args[2]), length);
     const count = Math.max(0, Math.min(to - from, length - from, length - target));
-    return {start: target, end: target + count, verify: () => true};
+    return {start: target, end: target + count, verify: anyOutcome};
 };
 
 /** Whether an index argument coerces predictably: objects with valueOf would coerce twice. */
