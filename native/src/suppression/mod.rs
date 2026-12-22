@@ -1,20 +1,14 @@
 //! Suppression directives — comments that name the rules they silence, for one line or for the
 //! whole file.
 //!
-//! Two scopes, four keywords. `carburetor-disable-next-line` and the oxlint spelling
-//! `oxlint-disable-next-line` silence their rules on the line directly below the comment and
-//! nothing else; `carburetor-disable` and the oxlint spelling `oxlint-disable` silence them on
-//! every line of the file. The oxlint spellings exist because this repository's own sources
-//! already carry them, and a file should not need two comments to silence one rule in two
-//! linters.
+//! Three scopes, two spellings. `carburetor-disable-next-line` silences its rules on the line
+//! directly below the comment, `carburetor-disable-line` on the comment's own line and
+//! `carburetor-disable` on every line of the file; the oxlint spellings do the same, because this
+//! repository's own sources already carry them, and a file should not need two comments to silence
+//! one rule in two linters. ESLint spellings are left to ESLint and oxlint.
 //!
-//! A directive must be the whole comment: trimmed content starts with a keyword, and everything
-//! after it is only the rule list (whitespace and commas). Prose that merely mentions a
-//! directive ("see carburetor-disable in the docs") silences nothing. For the next-line scope a
-//! trailing comment after code counts (`let x = 1; // carburetor-disable-next-line foo`); for
-//! the whole-file scope, the comment consisting only of the directive is what makes it a
-//! comment of its own — a whole-file directive riding along on a comment that says something
-//! else would silence files nobody meant to silence.
+//! What a directive is, and where its rule list ends, is [`directive::parse`], shared with the
+//! policy check: the keyword opens the comment, and words after ` -- ` are a reason, not rules.
 //!
 //! Rule lists follow the config.rs convention: names may be bare or carry the "carburetor/"
 //! prefix and are normalised to bare for matching; a directive with no list silences every
@@ -22,23 +16,17 @@
 //! diagnostic.
 
 pub mod breadth;
+mod directive;
 
 use std::collections::BTreeMap;
 
 use oxc_ast::ast::Program;
 
+use directive::{Scope, Tool};
+
 /// The "carburetor/" prefix rule ids wear in comments, config files and diagnostics. Directives
 /// are stored and matched by bare name: the prefix is presentation, the bare name is identity.
 const PREFIX: &str = "carburetor/";
-
-/// Which lines a directive covers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Scope {
-    /// The line directly below the comment.
-    NextLine,
-    /// Every line of the file.
-    WholeFile,
-}
 
 /// The set of rules a directive names: every carburetor rule, or the listed ones, stored bare.
 ///
@@ -55,6 +43,18 @@ struct RuleSet {
 }
 
 impl RuleSet {
+    /// The set a directive's list names, normalised to bare; no names at all means every rule,
+    /// while the default set covers nothing.
+    fn named(listed: &[&str]) -> RuleSet {
+        RuleSet {
+            every: listed.is_empty(),
+            names: listed
+                .iter()
+                .map(|name| bare_name(name).to_string())
+                .collect(),
+        }
+    }
+
     /// Union of two rule sets: an "every rule" directive swallows everything, because one such
     /// directive is enough to cover the scope, and two lists union, because two directives can
     /// share a scope and losing one to an overwrite would silently un-silence a rule. A default
@@ -72,31 +72,13 @@ impl RuleSet {
     }
 }
 
-/// Directive keywords, longest first. Order is load-bearing: `carburetor-disable-next-line`
-/// STARTS WITH `carburetor-disable`, so a naive prefix check reads every next-line directive as
-/// whole-file and silently silences everything below it. The boundary check in
-/// `parse_directive` is the second half of the defence — it keeps a near-miss like
-/// `carburetor-disabled` from matching the shorter keyword.
-const KEYWORDS: [(&str, Scope); 4] = [
-    ("carburetor-disable-next-line", Scope::NextLine),
-    ("oxlint-disable-next-line", Scope::NextLine),
-    ("carburetor-disable", Scope::WholeFile),
-    ("oxlint-disable", Scope::WholeFile),
-];
-
-/// What one comment directs, once parsed out of its content.
-struct Parsed {
-    scope: Scope,
-    rules: RuleSet,
-}
-
 /// The suppression directives one file carries: which rules are silenced where.
 #[derive(Debug, Default)]
 pub struct Suppression {
     /// Rule set silenced on every line, from whole-file directives. The default covers nothing.
     whole_file: RuleSet,
-    /// Line -> rule set silenced on exactly that line, from next-line directives. Entries are
-    /// created empty and cover nothing until a directive merges into them.
+    /// Line -> rule set silenced on exactly that line, from next-line and same-line directives.
+    /// Entries are created empty and cover nothing until a directive merges into them.
     lines: BTreeMap<usize, RuleSet>,
 }
 
@@ -124,9 +106,11 @@ impl Suppression {
         let lines = crate::rules::LineTable::new(text);
 
         for (content, end) in comments {
-            let Some(parsed) = parse_directive(content) else {
+            let Some(found) = directive::parse(content).filter(|found| found.tool != Tool::Eslint)
+            else {
                 continue;
             };
+            let rules = RuleSet::named(&found.rules);
 
             // The line a directive takes effect from. A line comment and a single-line block sit
             // on one line, so their end is on their own line; a MULTI-line block ends at its
@@ -134,17 +118,10 @@ impl Suppression {
             // comment ends, not the line below where it opened.
             let line = lines.line(text, end);
 
-            match parsed.scope {
-                Scope::NextLine => {
-                    suppression
-                        .lines
-                        .entry(line + 1)
-                        .or_default()
-                        .merge(parsed.rules);
-                }
-                Scope::WholeFile => {
-                    suppression.whole_file.merge(parsed.rules);
-                }
+            match found.scope {
+                Scope::NextLine => suppression.lines.entry(line + 1).or_default().merge(rules),
+                Scope::Line => suppression.lines.entry(line).or_default().merge(rules),
+                Scope::WholeFile => suppression.whole_file.merge(rules),
             }
         }
 
@@ -170,45 +147,6 @@ impl Suppression {
 /// The rule id a directive or query names, with the presentation prefix stripped.
 fn bare_name(rule: &str) -> &str {
     rule.strip_prefix(PREFIX).unwrap_or(rule)
-}
-
-/// The directive a comment carries, if any. The trimmed content must start with a keyword
-/// followed by end-of-content or the start of a rule list (whitespace/comma) — prose that
-/// merely mentions a directive is not one, and silences nothing.
-fn parse_directive(content: &str) -> Option<Parsed> {
-    let content = content.trim();
-
-    for (keyword, scope) in KEYWORDS {
-        let Some(rest) = content.strip_prefix(keyword) else {
-            continue;
-        };
-
-        if !rest.is_empty() && !rest.starts_with(|c: char| c.is_whitespace() || c == ',') {
-            continue;
-        }
-
-        return Some(Parsed {
-            scope,
-            rules: parse_rules(rest),
-        });
-    }
-
-    None
-}
-
-/// The rule list after a keyword: whitespace- and/or comma-separated names, bare or prefixed,
-/// normalised to bare. Unknown names are kept — they simply never match a diagnostic. No names
-/// at all means the directive silences every carburetor rule; the empty `RuleSet` a default
-/// would give covers nothing.
-fn parse_rules(rest: &str) -> RuleSet {
-    let names: Vec<String> = rest
-        .split(|c: char| c.is_whitespace() || c == ',')
-        .filter(|name| !name.is_empty())
-        .map(|name| bare_name(name).to_string())
-        .collect();
-
-    let every = names.is_empty();
-    RuleSet { every, names }
 }
 
 #[cfg(test)]
@@ -315,6 +253,31 @@ mod tests {
 
         assert!(suppression.silenced("carburetor/require-subscription-disposal", 1));
         assert!(!suppression.silenced(RULE, 1));
+    }
+
+    #[test]
+    fn words_of_the_reason_silence_nothing() {
+        let suppression = build_from(
+            "// carburetor-disable-next-line require-effect-deps -- no-lifecycle-class-property is checked separately\n\
+             const offending = 1;\n",
+        );
+
+        assert!(suppression.silenced("carburetor/require-effect-deps", 2));
+        assert!(!suppression.silenced(RULE, 2));
+    }
+
+    #[test]
+    fn a_same_line_directive_silences_its_own_line_only() {
+        let suppression = build_from(
+            "const a = 1;\n\
+             const offending = 1; // carburetor-disable-line no-lifecycle-class-property\n\
+             const b = 2;\n",
+        );
+
+        assert!(!suppression.silenced(RULE, 1));
+        assert!(suppression.silenced(RULE, 2));
+        assert!(!suppression.silenced(RULE, 3));
+        assert!(!build_from("// eslint-disable\nconst a = 1;\n").silenced(RULE, 2));
     }
 
     #[test]

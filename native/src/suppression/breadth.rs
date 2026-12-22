@@ -15,11 +15,10 @@ use crate::rules::LineTable;
 use crate::walk::collect_files;
 use crate::{Diagnostic, Severity};
 
+use super::directive::{self, Scope};
+
 /// The id the findings report under. Not a registry rule: no config turns it on or off.
 const RULE: &str = "carburetor/broad-suppression";
-
-/// The directive each linter reading these files obeys, before its scope.
-const DIRECTIVES: [&str; 3] = ["oxlint-disable", "eslint-disable", "carburetor-disable"];
 
 /// Checks every source file under `paths`. A run that finds no file is an error, not a pass.
 pub fn check(paths: &[PathBuf], ignores: &[String]) -> Result<Vec<Diagnostic>, String> {
@@ -70,62 +69,33 @@ fn check_text(path: &Path, text: &str) -> Vec<Diagnostic> {
 
     for comment in &parsed.program.comments {
         let span = comment.content_span();
-        let (line, column) = lines.locate(text, comment.span.start);
+        let content = &text[span];
+        let Some(problem) = problem_of(content) else {
+            continue;
+        };
+        // Where the keyword is, which is below the opening of a block comment that starts with it.
+        let keyword = span.start + (content.len() - content.trim_start().len()) as u32;
+        let (line, column) = lines.locate(text, keyword);
 
-        for (offset, content) in text[span].split('\n').enumerate() {
-            if let Some(problem) = problem_of(content) {
-                let column = if offset == 0 { column } else { 1 };
-
-                diagnostics.push(finding(line + offset, column, problem));
-            }
-        }
+        diagnostics.push(finding(line, column, problem));
     }
 
     diagnostics
 }
 
-/// What is wrong with the directive a comment line carries, if it carries one.
-fn problem_of(line: &str) -> Option<&'static str> {
-    let line = line.trim_start_matches(|c: char| c.is_whitespace() || c == '/' || c == '*');
-    let rest = DIRECTIVES
-        .iter()
-        .find_map(|directive| line.strip_prefix(directive))?;
-    let scoped = ["-next-line", "-line"]
-        .iter()
-        .find_map(|scope| rest.strip_prefix(scope));
-    let rest = scoped.unwrap_or(rest);
+/// What is wrong with the directive a comment is, if it is one.
+fn problem_of(content: &str) -> Option<&'static str> {
+    let found = directive::parse(content)?;
 
-    // `oxlint-disabled` is a word, not a directive.
-    if rest.starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-') {
-        return None;
-    }
-
-    let (rules, reason) = split_reason(rest);
-
-    if scoped.is_none() {
+    if found.scope == Scope::WholeFile {
         Some("covers the whole file; use a -next-line directive")
-    } else if rules.trim().is_empty() {
+    } else if found.rules.is_empty() {
         Some("silences every rule; name the rule")
-    } else if reason.trim().is_empty() {
+    } else if found.reason.is_empty() {
         Some("gives no reason; add one after \" -- \"")
     } else {
         None
     }
-}
-
-/// The rule list and the reason, divided by a `--` with space before it and space or nothing after.
-fn split_reason(rest: &str) -> (&str, &str) {
-    for (index, _) in rest.match_indices("--") {
-        let (rules, reason) = (&rest[..index], &rest[index + 2..]);
-
-        if rules.ends_with(char::is_whitespace)
-            && (reason.is_empty() || reason.starts_with(char::is_whitespace))
-        {
-            return (rules, reason);
-        }
-    }
-
-    (rest, "")
 }
 
 #[cfg(test)]
@@ -159,6 +129,8 @@ mod tests {
             "// oxlint-disable-next-line react/refs -- 'Quoted' and \"quoted\" words.\nx();",
             "// see carburetor-disable in the docs\nx();",
             "// oxlint-disabled is not a directive\nx();",
+            // No linter reads a keyword behind the stars of a documentation comment.
+            "/**\n * oxlint-disable\n */\nx();",
             "// oxlint-enable react/refs\nx();",
         ] {
             assert_eq!(problems(text), Vec::<String>::new(), "{text:?}");
@@ -228,10 +200,6 @@ mod tests {
         assert_eq!(
             problems("one();\r\n// oxlint-disable a\ntwo();\n/*\n    oxlint-disable\n*/"),
             [format!("2: {whole}"), format!("5: {whole}")]
-        );
-        assert_eq!(
-            problems("/**\n * oxlint-disable\n */\nx();"),
-            [format!("2: {whole}")]
         );
     }
 

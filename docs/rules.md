@@ -160,7 +160,8 @@ Either way, a rule can be changed or switched off afterwards, since a later entr
 
 A single line is silenced with `// oxlint-disable-next-line carburetor/<rule>` or
 `// eslint-disable-next-line carburetor/<rule>`, placed directly above the reported line. A whole
-file takes `/* oxlint-disable carburetor/<rule> */`. Say why when silencing a rule.
+file takes `/* oxlint-disable carburetor/<rule> */`. Say why when silencing a rule, after ` -- `: the words there are
+a reason, not rule names.
 
 ### Hook-free components
 
@@ -440,8 +441,8 @@ the `scope` option (`"all"` or `"classes"`), `max-render-depth`, `max-render-lin
 ([masks](#which-hooks-and-the-exceptions)), and the house-style rules take the options their sections below describe.
 Unknown option values, option keys and base-list
 shapes are malformed configuration. Suppress reports with
-`// carburetor-disable-next-line <rule>` or `// carburetor-disable <rule>`; either directive without
-a rule list silences all Carburetor rules.
+`// carburetor-disable-next-line <rule>`, `// carburetor-disable-line <rule>` or `// carburetor-disable <rule>`; a
+directive without a rule list silences all Carburetor rules.
 
 
 ### Test registration callbacks

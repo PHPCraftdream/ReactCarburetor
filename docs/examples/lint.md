@@ -128,7 +128,7 @@ follows same-file `extends` chains through a configured name:
 
 ## Suppressions
 
-A line is silenced with `// carburetor-disable-next-line <rule>` directly above it; `// carburetor-disable <rule>` silences the rule for a whole file. Without a rule list either directive silences all rules — name the rule and explain why.
+A line is silenced with `// carburetor-disable-next-line <rule>` directly above it or `// carburetor-disable-line <rule>` on it; `// carburetor-disable <rule>` silences the rule for a whole file. Without a rule list a directive silences all rules — name the rule and explain why after ` -- `; the words there are not read as rule names.
 
 <!-- example:file examples/api/types/suppressions.ts#doc -->
 ```ts
