@@ -6,6 +6,16 @@ export const DEFAULT_TTL: number = 30_000;
 /** Default capacity for unretained resource entries. */
 export const DEFAULT_MAX_ENTRIES: number = 100;
 
+/** A request's public promise with the two ways to finish it. */
+export interface ICacheHandle {
+    /** The promise handed to callers. */
+    promise: Promise<void>;
+    /** Fulfils it, or hands it the outcome of a successor. */
+    resolve: (value: void | PromiseLike<void>) => void;
+    /** Rejects it. */
+    reject: (error: unknown) => void;
+}
+
 /** One active cache request and its invalidation/retry ownership. */
 export interface ICacheRequest {
     /** The signal whose abort event detaches this request. */

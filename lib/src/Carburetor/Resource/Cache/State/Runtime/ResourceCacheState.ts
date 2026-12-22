@@ -29,6 +29,7 @@ import {selectCacheKeys} from "../Mutation/selectCacheKeys";
 import {EvictionLedger} from "../../EvictionLedger";
 import {DEFAULT_MAX_ENTRIES, DEFAULT_TTL, ICacheRequest, ICacheRuntime} from "./Models";
 import {trimCacheRuntime} from "./Registry";
+import {requestSettlement} from "./requestSettlement";
 
 /** The prefix of every entry path, built once rather than per checked read. */
 const ENTRIES_PREFIX = 'entries' + PATH_SEPARATOR;
@@ -411,11 +412,7 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
                 if (this[R.runtimeFor](key)?.request === request) {
                     this[R.abortKey](key);
                 }
-                // Deferred by a microtask: a clear during the request's own Pending
-                // publication must let the fetch frame's superseded AbortError rejection
-                // land first — a synchronous resolve would win that race and swallow it.
-                // Idempotent: an already settled or adopted promise ignores a second settle.
-                void Promise.resolve().then(() => request.resolve());
+                requestSettlement.release(request);
             });
         } finally {
             this[R.finishBulk]();
@@ -523,6 +520,17 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
         return !this[R.hasRequest](key) && !this[S.subscriberIndex].hasReaderAt(joinPath('entries', key));
     }
 
+    /** Whether the key is still as this request left it: the same record, no newer request.
+     *
+     * @param key - encoded cache key.
+     * @param runtime - the record the request was filed in.
+     * @param request - the request that left it.
+     */
+    public [R.isVacant](key: string, runtime: ICacheRuntime<T>, request: ICacheRequest): boolean {
+        return this[R.runtimeFor](key) === runtime && runtime.generation === request.generation
+            && runtime.request === undefined;
+    }
+
     /** Write one existing entry and publish once, through an owned copy when the state is locked.
      *
      * @param key - encoded cache key.
@@ -563,8 +571,7 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
             const now = this.data.entries[key];
             return originalEntry ? entryCopies.holdSame(now, originalEntry) : now === undefined;
         };
-        if (!kept() || this[R.runtimeFor](key) !== runtime || runtime.generation !== request.generation ||
-            this[R.hasRequest](key)) return;
+        if (!kept() || !this[R.isVacant](key, runtime, request)) return;
 
         const entry = this.data.entries[key];
         if (!entry || (entry.status !== EResourceStatus.Pending && !entry.refreshing)) {
@@ -579,9 +586,7 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
                 current().failed ||= retryFailed;
             });
         } finally {
-            if (originalEntry && kept() &&
-                this[R.runtimeFor](key) === runtime && runtime.generation === request.generation &&
-                this[R.isRetentionFree](key)) {
+            if (originalEntry && kept() && this[R.isVacant](key, runtime, request) && this[R.isRetentionFree](key)) {
                 this[R.eviction].release();
             }
             this[R.runtimeRecords] = trimCacheRuntime(this[R.runtimeRecords], key, runtime);

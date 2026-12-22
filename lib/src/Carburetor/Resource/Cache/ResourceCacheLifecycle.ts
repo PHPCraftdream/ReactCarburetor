@@ -11,14 +11,13 @@ import {
 } from "../../Models/Resource";
 import {describeError} from "../Status/describeError";
 import {dropEventArgs} from "../Slot/dropEventArgs";
-import {createCacheSupersededError} from "../Slot/createCacheSupersededError";
-import {isCacheSupersededError} from "./Reader/isCacheSupersededError";
 import {reportRecoveryFailure} from "../../Store/Diagnostics/Failures/reportRecoveryFailure";
 import {getInitialCacheEntry} from "./State/getInitialCacheEntry";
 import {prepareCacheRequest} from "./State/prepareCacheRequest";
 import {entryCopies} from "./State/Mutation/entryCopies";
 import {writableEntry} from "./State/Mutation/writableEntry";
-import {ICacheRequest, ICacheRuntime} from "./State/Runtime/Models";
+import {ICacheHandle, ICacheRequest, ICacheRuntime} from "./State/Runtime/Models";
+import {requestSettlement} from "./State/Runtime/requestSettlement";
 import {ResourceCacheState} from "./State/Runtime/ResourceCacheState";
 import {trimCacheRuntime} from "./State/Runtime/Registry";
 import {applyResourceStatus} from "../Status/applyResourceStatus";
@@ -161,9 +160,7 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
             if (runtime) this[R.runtimeRecords] = trimCacheRuntime(this[R.runtimeRecords], key, runtime);
             if (request) {
                 request.controller.abort();
-                // Deferred the way clear() defers it: when the request is still publishing its own
-                // Pending state, its superseded rejection has to land first.
-                void Promise.resolve().then(() => request.resolve());
+                requestSettlement.release(request);
             }
         }
         if (!storeLifecycle.isDisposed(this)) this[R.evict]();
@@ -222,42 +219,36 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
         let prepared = prepareCacheRequest(this.data, key, entry);
         const runtime = this[R.runtimeFor](key, true) as ICacheRuntime<T>;
         const controller = new AbortController();
-        let resolveRequest: (value: void | PromiseLike<void>) => void = noop;
-        let rejectRequest: (error: unknown) => void = noop;
-        const promise = new Promise<void>((resolve, reject) => {
-            resolveRequest = resolve;
-            rejectRequest = reject;
-        });
+        const handle = requestSettlement.open();
         const request: ICacheRequest = {
             controller,
-            promise,
+            promise: handle.promise,
             generation: ++runtime.generation,
             invalidationEpoch: runtime.invalidationEpoch,
             retryingFailure: !!entry && (
                 entry.status === EResourceStatus.Error || entry.failed || entry.error !== undefined ||
                 runtime.answer?.failure !== undefined
             ),
-            resolve: resolveRequest,
+            resolve: handle.resolve,
         };
         runtime.request = request;
         // Any reentrant start from an abort listener then joins this already-registered request.
         superseded?.controller.abort();
         if (storeLifecycle.isDisposed(this)) {
             // As the single-slot resource does: whoever waited for the cancelled request is let go.
-            if (superseded) this[R.adopt](superseded, Promise.resolve());
+            if (superseded) requestSettlement.adopt(this, superseded, Promise.resolve());
             runtime.request = undefined;
-            void promise.catch(noop);
-            rejectRequest(new Error('Carburetor: store has been disposed'));
-            return promise;
+            requestSettlement.fail(handle, new Error('Carburetor: store has been disposed'));
+            return handle.promise;
         }
         // From here on every way out settles this request, so its predecessor's awaiters are handed to it now:
         // a loader may ignore the abort signal and never settle on its own.
-        if (superseded) this[R.adopt](superseded, promise);
+        if (superseded) requestSettlement.adopt(this, superseded, handle.promise);
         // An abort listener may have taken the key over: answered, forgot, aborted or restarted it. What it
         // did stands, and this request is superseded before its loader started.
         if (!this[R.isCurrent](key, request)) {
-            rejectRequest(createCacheSupersededError(this, promise));
-            return promise;
+            requestSettlement.supersede(this, handle);
+            return handle.promise;
         }
         // The listeners may still have written to the cache, this entry or another: what was read and copied
         // before they ran is stale.
@@ -266,8 +257,7 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
                 entry = this.data.entries[key];
                 prepared = prepareCacheRequest(this.data, key, entry);
             } catch (error: unknown) {
-                void promise.catch(noop);
-                rejectRequest(error);
+                requestSettlement.fail(handle, error);
                 try {
                     this[R.abortKey](key);
                 } catch (recovery: unknown) {
@@ -277,7 +267,8 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
                 throw error;
             }
         }
-        const written = prepared ? prepared.entries[key] : entry;
+        // What the publication is about to write, and what it replaces: enough to take it back.
+        const written = entry && (prepared ? prepared.entries[key] : entry);
         const priorStatus = entry?.status;
         const priorError = entry?.error;
         try {
@@ -286,69 +277,77 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
             if (this[R.isCurrent](key, request)) this[R.evict](deferNotification);
         } catch (error: unknown) {
             if (this[R.isCurrent](key, request)) {
-                runtime.request = undefined;
-                controller.abort();
-                if (!this[R.hasRequest](key)) {
-                    try {
-                        // Undo this request's own write only: a subscriber may have written to the cache while
-                        // the Pending state was published, and that stays.
-                        const current = this.data.entries[key];
-                        if (!entry) {
-                            if (current?.status === EResourceStatus.Pending) this[R.removeEntries]([key], false);
-                        } else if (current && entryCopies.holdSame(current, written as IResourceEntry<T>)) {
-                            // No request is left for the key, so the entry claims none: a cancelled
-                            // predecessor's Pending becomes Idle.
-                            this[R.writeEntry](key, current, request, (restored) => {
-                                applyResourceStatus(restored(), priorStatus === EResourceStatus.Pending
-                                    ? EResourceStatus.Idle : priorStatus as EResourceStatus);
-                                restored().error = priorError;
-                                restored().refreshing = false;
-                            });
-                        }
-                    } catch (recovery: unknown) {
-                        // The publication failure stays the request's rejection.
-                        reportRecoveryFailure(recovery, 'settlement');
-                    }
-                }
-                this[R.runtimeRecords] = trimCacheRuntime(this[R.runtimeRecords], key, runtime);
+                this[R.undoLoading](key, request, written, priorStatus, priorError);
             }
-            void promise.catch(noop);
-            rejectRequest(error);
+            requestSettlement.fail(handle, error);
             throw error;
         }
 
         if (!this[R.isCurrent](key, request)) {
-            rejectRequest(createCacheSupersededError(this, promise));
-            return promise;
+            requestSettlement.supersede(this, handle);
+            return handle.promise;
         }
+        this[R.runLoader](key, args, request, handle);
+        return handle.promise;
+    }
+
+    /** Take back a request's own Pending publication after it failed; what others wrote meanwhile stays.
+     *
+     * @param key - encoded cache key.
+     * @param request - the failed request, still the owner of the key.
+     * @param written - the entry the publication wrote, or none when it created one.
+     * @param priorStatus - the status the publication replaced.
+     * @param priorError - the error the publication replaced.
+     */
+    public [R.undoLoading](
+        key: string, request: ICacheRequest, written: IResourceEntry<T> | undefined,
+        priorStatus: EResourceStatus | undefined, priorError: string | undefined
+    ): void {
+        const runtime = this[R.runtimeFor](key) as ICacheRuntime<T>;
+        runtime.request = undefined;
+        request.controller.abort();
+        if (!this[R.hasRequest](key)) {
+            try {
+                const current = this.data.entries[key];
+                if (!written) {
+                    if (current?.status === EResourceStatus.Pending) this[R.removeEntries]([key], false);
+                } else if (current && entryCopies.holdSame(current, written)) {
+                    // No request is left for the key, so the entry claims none: a cancelled predecessor's
+                    // Pending becomes Idle.
+                    this[R.writeEntry](key, current, request, (restored) => {
+                        applyResourceStatus(restored(), priorStatus === EResourceStatus.Pending
+                            ? EResourceStatus.Idle : priorStatus as EResourceStatus);
+                        restored().error = priorError;
+                        restored().refreshing = false;
+                    });
+                }
+            } catch (recovery: unknown) {
+                // The publication failure stays the request's rejection.
+                reportRecoveryFailure(recovery, 'settlement');
+            }
+        }
+        this[R.runtimeRecords] = trimCacheRuntime(this[R.runtimeRecords], key, runtime);
+    }
+
+    /** Run the loader for a request that owns its key, and settle the request with the outcome.
+     *
+     * @param key - encoded cache key.
+     * @param args - loader arguments for the key.
+     * @param request - the owner of the key.
+     * @param handle - the request's promise.
+     */
+    private [R.runLoader](key: string, args: TArgs, request: ICacheRequest, handle: ICacheHandle): void {
         let answer: Promise<T>;
         try {
             // The union loader type is not directly callable; the runtime always passes the signal.
-            answer = (this[R.loader] as (...a: unknown[]) => Promise<T>)(...args, controller.signal);
+            answer = (this[R.loader] as (...a: unknown[]) => Promise<T>)(...args, request.controller.signal);
         } catch (error: unknown) {
             answer = Promise.reject(error);
         }
         void answer.then(
             (data: T) => this[R.settleSuccess](key, request, data),
             (error: unknown) => this[R.settleFailure](key, request, error)
-        ).then(resolveRequest, rejectRequest);
-        return promise;
-    }
-
-    /** A replaced request's awaiters observe the successor's outcome.
-     *
-     * @param old - the request that was replaced and is resolving its awaiters through us.
-     * @param successor - the replacement request's promise the old awaiters now observe.
-     */
-    public [R.adopt](old: ICacheRequest, successor: Promise<void>): void {
-        void old.promise.catch(noop);
-        old.resolve(successor.catch((error: unknown) => {
-            // A cancellation names the request it cancelled, and the automatic readers check that it is theirs:
-            // for the awaiters of the replaced request it has to name the replaced one.
-            throw isCacheSupersededError(error, this, successor)
-                ? createCacheSupersededError(this, old.promise)
-                : error;
-        }));
+        ).then(handle.resolve, handle.reject);
     }
 
     /** Publish a joinable request with capabilities for eventual settlement.
@@ -453,8 +452,7 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
             message = 'Carburetor: resource failed';
             thrown = {error: descriptionError};
         }
-        if (this[R.runtimeFor](key) !== runtime || runtime.generation !== request.generation
-            || runtime.request !== undefined || request.controller.signal.aborted) {
+        if (!this[R.isVacant](key, runtime, request) || request.controller.signal.aborted) {
             if (thrown) throw thrown.error;
             return;
         }

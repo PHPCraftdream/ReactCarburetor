@@ -38,6 +38,8 @@ export class R {
     public static readonly isFresh = Symbol("resource.isFresh");
     /** Internal isCurrent slot. */
     public static readonly isCurrent = Symbol("resource.isCurrent");
+    /** Internal isVacant slot. */
+    public static readonly isVacant = Symbol("resource.isVacant");
     /** Internal isRetentionFree slot. */
     public static readonly isRetentionFree = Symbol("resource.isRetentionFree");
     /** Internal isStale slot. */
@@ -126,4 +128,8 @@ export class R {
     public static readonly viewCache = Symbol("resource.viewCache");
     /** Internal writeEntry slot. */
     public static readonly writeEntry = Symbol("resource.writeEntry");
+    /** Internal undoLoading slot. */
+    public static readonly undoLoading = Symbol("resource.undoLoading");
+    /** Internal runLoader slot. */
+    public static readonly runLoader = Symbol("resource.runLoader");
 }
