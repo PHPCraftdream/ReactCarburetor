@@ -72,17 +72,36 @@ fn handed_outer_this<'a>(ancestors: impl Iterator<Item = AstKind<'a>>, span: Spa
                 matches!(unwrap_expression(argument), Expression::ThisExpression(_))
             })
     };
-    let mut ancestors =
-        ancestors.skip_while(|kind| matches!(kind, AstKind::ParenthesizedExpression(_)));
+    // Brackets and TypeScript's assertions change nothing about who calls what.
+    let mut ancestors = ancestors.filter(|kind| {
+        !matches!(
+            kind,
+            AstKind::ParenthesizedExpression(_)
+                | AstKind::TSAsExpression(_)
+                | AstKind::TSSatisfiesExpression(_)
+                | AstKind::TSTypeAssertion(_)
+                | AstKind::TSNonNullExpression(_)
+                | AstKind::TSInstantiationExpression(_)
+        )
+    });
+    let parent = ancestors.next();
+    // `fn.call` and `fn['call']` alike.
+    let binds = |name: &str| matches!(name, "bind" | "call" | "apply");
+    let mut bound = || {
+        matches!(
+            ancestors.next(),
+            Some(AstKind::CallExpression(call)) if is_this(call.arguments.first())
+        )
+    };
 
-    match ancestors.next() {
-        Some(AstKind::StaticMemberExpression(member))
-            if matches!(member.property.name.as_str(), "bind" | "call" | "apply") =>
+    match parent {
+        Some(AstKind::StaticMemberExpression(member)) if binds(&member.property.name) => bound(),
+        Some(AstKind::ComputedMemberExpression(member))
+            if member
+                .static_property_name()
+                .is_some_and(|name| binds(&name)) =>
         {
-            matches!(
-                ancestors.next(),
-                Some(AstKind::CallExpression(call)) if is_this(call.arguments.first())
-            )
+            bound()
         }
         Some(AstKind::CallExpression(call)) => {
             let Some(method) = call.callee.get_inner_expression().as_member_expression() else {
@@ -351,6 +370,12 @@ class Row extends AntiHookComponent {
             "(function () { return this.props.factor; }).apply(this, [])",
             "read(store).rows.filter(function () { return this.props.factor; }, this)",
             "Array.from(read(store).rows, function () { return this.props.factor; }, this)",
+            "function () { return this.props.factor; }['call'](this)",
+            "function () { return this.props.factor; }['bind'](this)",
+            "(function () { return this.props.factor; })[`apply`](this, [])",
+            "(function () { return this.props.factor; } as () => number).call(this)",
+            "(function () { return this.props.factor; }! satisfies () => number).call(this)",
+            "((function () { return this.props.factor; }).call as Function)(this)",
         ] {
             let source = field(&format!("    a = computed((read) => {body});"));
 
