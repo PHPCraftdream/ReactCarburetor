@@ -2,6 +2,7 @@ import {EResourceStatus} from '../../../Models/Enums/EResourceStatus';
 import {IResourceCacheData, IResourceEntry} from '../../../Models/Resource';
 import {cloneOwnedGraph} from '../../../Store/Utils/Graph/cloneOwnedGraph';
 import {applyResourceStatus} from '../../Status/applyResourceStatus';
+import {entryCopies} from './Mutation/entryCopies';
 
 const requestFields: Readonly<Record<string, true>> = {
     status: true, data: true, error: true, updatedAt: true,
@@ -39,6 +40,7 @@ export const prepareCacheRequest = <T>(
         }
         return descriptor;
     }, 'operational');
+    entryCopies.link(data, prepared);
     const next = prepared.entries[key];
     if (entry.status === EResourceStatus.Success) next.refreshing = true;
     else {

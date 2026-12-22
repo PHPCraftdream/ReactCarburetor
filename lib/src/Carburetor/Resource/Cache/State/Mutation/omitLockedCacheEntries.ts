@@ -1,5 +1,6 @@
 import {IResourceCacheData} from '../../../../Models/Resource';
 import {cloneOwnedGraph} from '../../../../Store/Utils/Graph/cloneOwnedGraph';
+import {entryCopies} from './entryCopies';
 
 /** Prepare a replacement only when a selected slot cannot be deleted in place.
  *
@@ -14,6 +15,8 @@ export const omitLockedCacheEntries = <T>(
         return undefined;
     }
     const omitted = new Set(keys);
-    return cloneOwnedGraph(data, undefined, (source, key, descriptor) =>
+    const copy = cloneOwnedGraph(data, undefined, (source, key, descriptor) =>
         source === entries && typeof key === 'string' && omitted.has(key) ? undefined : descriptor, 'operational');
+    entryCopies.link(data, copy);
+    return copy;
 };

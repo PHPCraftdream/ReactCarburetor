@@ -298,6 +298,61 @@ describe('ResourceCache.invalidateWhere', () => {
         cache.abortAll();
     });
 
+    /** A cache over a frozen graph, which every write replaces with a copy. */
+    const lockedCache = (): ResourceCache<string, [string]> => {
+        const cache = new ResourceCache<string, [string]>(never, {ttl: 60_000});
+
+        cache.setAnswer(['a'], 'first');
+        cache.setAnswer(['b'], 'old');
+        cache.setAnswer(['c'], 'third');
+        const {entries} = cache.snapshot();
+        Object.values(entries).forEach(entry => Object.freeze(entry));
+        cache.setData({entries: Object.freeze(entries)});
+
+        return cache;
+    };
+
+    test('a locked cache the condition writes to is asked about the current entries', () => {
+        const cache = lockedCache();
+
+        cache.invalidateWhere((key, entry) => {
+            if (key === 'a') cache.setAnswer(['b'], 'new');
+
+            return entry.data === 'new';
+        });
+
+        expect(cache.getEntry('b')).toMatchObject({data: 'new', stale: true});
+        expect(cache.getEntry('a').stale).toBe(false);
+    });
+
+    test('copying a locked cache does not drop an entry already picked', () => {
+        const cache = lockedCache();
+
+        cache.invalidateWhere(key => {
+            // Two copies of the graph, one per locked entry written: the picked one has to survive both.
+            if (key === 'b') {
+                cache.setAnswer(['b'], 'new');
+                cache.setAnswer(['c'], 'new');
+            }
+
+            return key === 'a';
+        });
+
+        expect(cache.getEntry('a')).toMatchObject({data: 'first', stale: true});
+    });
+
+    test('an entry replaced in a locked cache is still left alone', () => {
+        const cache = lockedCache();
+
+        cache.invalidateWhere(key => {
+            if (key === 'b') cache.setAnswer(['a'], 'fresh');
+
+            return key === 'a';
+        });
+
+        expect(cache.getEntry('a')).toMatchObject({data: 'fresh', stale: false});
+    });
+
     test('works on entries a snapshot brought, and on a hand-made key', () => {
         const source = new ResourceCache<string, [string, number]>(never, {ttl: 60_000});
         const target = new ResourceCache<string, [string, number]>(never, {ttl: 60_000});

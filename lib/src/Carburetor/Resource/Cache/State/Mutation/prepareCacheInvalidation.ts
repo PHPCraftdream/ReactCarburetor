@@ -1,5 +1,6 @@
 import {IResourceCacheData, IResourceEntry} from '../../../../Models/Resource';
 import {cloneOwnedGraph} from '../../../../Store/Utils/Graph/cloneOwnedGraph';
+import {entryCopies} from './entryCopies';
 
 const needsOwnership = <T>(data: IResourceCacheData<T>, key: string): boolean => {
     const entry = data.entries[key];
@@ -51,6 +52,7 @@ export const prepareCacheInvalidation = <T>(
         }
         return descriptor;
     }, 'operational');
+    entryCopies.link(data, prepared);
     for (const key of keys) {
         const entry = prepared.entries[key];
         if (!entry) continue;
