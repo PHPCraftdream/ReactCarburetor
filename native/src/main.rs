@@ -51,6 +51,7 @@ carburetor-lint [options] [paths...]
   --fix-dry-run            print what --fix would change, without writing it
   --stdin <path>           lint standard input as this file instead of walking any path
   --init-classes <path>    write a stylesheet with every functional-class floor and base classes
+  --check-suppressions     report disable directives that are broad or unexplained, and nothing else
   -V, --version            print version and protocol, then exit
   -h, --help               print this
 
@@ -124,6 +125,8 @@ struct Options {
     stdin: Option<PathBuf>,
     /// Write the functional-class scaffold to this path instead of linting.
     init_classes: Option<PathBuf>,
+    /// Report broad or unexplained disable directives instead of running the rules.
+    check_suppressions: bool,
 }
 
 /// Reads the command line. An unknown flag is an error rather than a warning: a typo'd flag that
@@ -138,6 +141,7 @@ fn parse_options(arguments: Vec<String>) -> Result<Option<Options>, String> {
     let mut fix_mode = FixMode::Report;
     let mut stdin: Option<PathBuf> = None;
     let mut init_classes: Option<PathBuf> = None;
+    let mut check_suppressions = false;
 
     let mut arguments = arguments.into_iter().skip(1);
 
@@ -212,6 +216,7 @@ fn parse_options(arguments: Vec<String>) -> Result<Option<Options>, String> {
                 stdin = Some(path);
             }
             "--init-classes" => init_classes = Some(PathBuf::from(value("--init-classes")?)),
+            "--check-suppressions" => check_suppressions = true,
             other if other.starts_with('-') => return Err(format!("unknown option {other}")),
             _ => paths.push(PathBuf::from(argument)),
         }
@@ -223,6 +228,14 @@ fn parse_options(arguments: Vec<String>) -> Result<Option<Options>, String> {
         return Err(
             "--init-classes writes a stylesheet and lints nothing; pass it with --config only"
                 .to_string(),
+        );
+    }
+
+    if check_suppressions
+        && (stdin.is_some() || init_classes.is_some() || fix_mode != FixMode::Report)
+    {
+        return Err(
+            "--check-suppressions runs no rules; pass it with paths and --config only".to_string(),
         );
     }
 
@@ -244,6 +257,7 @@ fn parse_options(arguments: Vec<String>) -> Result<Option<Options>, String> {
         fix_mode,
         stdin,
         init_classes,
+        check_suppressions,
     }))
 }
 
@@ -282,6 +296,12 @@ fn lint(options: &Options) -> Result<Vec<Diagnostic>, String> {
         config
             .override_rule(rule, *severity)
             .map_err(|error| error.to_string())?;
+    }
+
+    if options.check_suppressions {
+        let mut diagnostics = suppression::breadth::check(&options.paths, config.ignores())?;
+        sort_diagnostics(&mut diagnostics);
+        return Ok(diagnostics);
     }
 
     if let Some(path) = &options.stdin {

@@ -21,6 +21,8 @@
 //! carburetor rule; names that match no known rule are accepted and simply never match a
 //! diagnostic.
 
+pub mod breadth;
+
 use std::collections::BTreeMap;
 
 use oxc_ast::ast::Program;

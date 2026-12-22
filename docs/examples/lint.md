@@ -90,7 +90,13 @@ npx carburetor-lint src                 # report
 npx carburetor-lint --fix src           # apply supported fixes
 npx carburetor-lint --fix-dry-run src   # preview fixes
 npx carburetor-lint --format=json src   # machine-readable output
+npx carburetor-lint --check-suppressions src   # disable directives only
 ```
+
+`--check-suppressions` runs no rules. It reports each `oxlint-disable`, `eslint-disable` or `carburetor-disable`
+directive that covers a whole file, names no rule or gives no reason after ` -- `, for code where a suppression has
+to stay narrow. Comments are read by the parser, so the same text in a string or between JSX tags is not one, and no
+directive silences these findings.
 
 A host with an unsaved buffer (an editor integration, a `--fix` pass) lints the in-memory text
 without writing it by piping it in and naming the file it should be analyzed as:

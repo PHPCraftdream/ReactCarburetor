@@ -56,7 +56,7 @@ values a file exports is checked by the lint rule `one-export-per-file`, switche
 **Lint warnings fail the run.** `npm run lint` passes `--deny-warnings`: fix the finding, or switch the rule off
 for a directory in `.oxlintrc.json` when its code breaks the rule on purpose, as the tests and perf scenarios
 do. In `lib/src` and `plugin/src` a suppression covers one line, names its rules and gives a reason after
-` -- `; `npm run check:suppressions` checks that.
+` -- `; `npm run check:suppressions` checks that with the native linter, so build it first.
 
 **Dependency direction** is checked on the import graph of `lib/src` by `npm run check:architecture`, also in CI:
 the engine entry (`Engine/index.ts`) reaches no React, the engine layers never import the React layer, the
