@@ -1,4 +1,8 @@
+import {act} from 'react';
+import {render} from '@testing-library/react';
 import {createResourceReader} from '@/Interop/createResourceReader';
+import {useCarburetorValue} from '@/Interop';
+import {Carburetor} from '@/Carburetor';
 import type {IResourceResolution, IResourceSource, IResourceView} from '@/Carburetor/Models/Resource';
 import {EResourceStatus} from '@/Carburetor/Models/Enums/EResourceStatus';
 type Args = [];
@@ -72,4 +76,48 @@ describe('createResourceReader', () => {
         stop();
     });
 
+});
+
+describe('useCarburetorValue', () => {
+    test('a store that refuses the new subscription leaves the hook on the previous one', () => {
+        const store = new Carburetor({useOther: false, first: 'same', other: 'same'});
+        const subscribe = store.subscribe.bind(store);
+        const silenced = rstest.spyOn(console, 'error').mockImplementation(() => undefined);
+        let refuse = false;
+
+        store.subscribe = (callback, options) => {
+            if (refuse) throw new Error('subscribe failed');
+
+            return subscribe(callback, options);
+        };
+
+        const Title = () => <span>{useCarburetorValue(store, data => data.useOther ? data.other : data.first)}</span>;
+        const view = render(<Title/>);
+
+        // The branch flips without changing the value: only the subscription has to move, and it is refused.
+        refuse = true;
+        act(() => { store.update(draft => { draft.useOther = true; }); });
+        refuse = false;
+        act(() => { store.update(draft => { draft.useOther = false; }); });
+        act(() => { store.update(draft => { draft.first = 'changed'; }); });
+
+        expect(view.container.textContent).toBe('changed');
+        view.unmount();
+        silenced.mockRestore();
+    });
+
+    test('an inline selector that turns 0 into -0 over an unchanged store is rendered', () => {
+        const store = new Carburetor({amount: 0});
+        const Signed = ({negative}: {negative: boolean}) => {
+            const value = useCarburetorValue(store, data => negative ? -data.amount : data.amount);
+
+            return <span>{String(1 / value)}</span>;
+        };
+        const view = render(<Signed negative={false}/>);
+
+        expect(view.container.textContent).toBe('Infinity');
+        view.rerender(<Signed negative/>);
+        expect(view.container.textContent).toBe('-Infinity');
+        view.unmount();
+    });
 });

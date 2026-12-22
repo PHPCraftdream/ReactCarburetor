@@ -71,6 +71,18 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A listener of the cancelled request's `AbortSignal` may write to a `ResourceCache` during `refresh`. Before, the
   refresh then marked the entry loading over an answer the listener had set, with no request behind it, threw on an
   entry it had forgotten, and on a locked state could undo what it wrote to another key.
+- A `ResourceCache` request whose publication fails takes back only what it wrote: what a subscriber wrote to the
+  cache meanwhile stays, and the entry no longer reads as loading with no request behind it.
+- The handle of a request replaced by `refresh` now always settles, in `ResourceCache` and `ResourceCarburetor`.
+  When the replacement failed to start (the store disposed, the state not copyable or its publication failed) and
+  the loader ignored the abort signal, the earlier `load` never resolved.
+- A `watch` stopped from inside its own selector, or by an earlier subscriber of the same publication, stays
+  stopped; before, a selector whose reads had moved filed the subscription again and `onChange` still ran.
+- `createTestClock().attach` and a test scope drive a store created by the other module format (ESM or CJS).
+  Before, `attach` threw and a scope left the store on real timers.
+- `useCarburetorValue` keeps its subscription when the new one is refused, and renders an inline selector's `-0`
+  after `0`.
+- A `CarburetorScope` records an owner without searching the ones it has, so many instances cost linear work.
 
 ## [0.4.0] - 2026-12-07
 

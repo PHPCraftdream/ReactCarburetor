@@ -16,6 +16,7 @@ import {transferCompletedReads} from "../Carburetor/Store/Tracking/Observation/t
 import {readCoverage} from "../Carburetor/Store/Paths/Markers/readCoverage";
 import {sameReads} from "../Carburetor/Store/Tracking/Observation/sameReads";
 import {ReadLedger} from "../Carburetor/Store/Paths/Markers/ReadLedger";
+import {getUid} from "../Carburetor/Store/Utils/getUid";
 import {CARBURETOR_HAS_DRIFT, IInternalSubscriptionProtocol} from "../Carburetor/Store/Utils/Models";
 import {TSelector, TValueComparator} from "./Models";
 
@@ -188,12 +189,22 @@ export const useCarburetorValue = <T extends object, R>(
             return;
         }
 
+        // The new subscription first: a refused attachment leaves the previous one working. It receives this
+        // hook's closed set by identity after selection finished.
+        const requestedId = getUid();
+        let id: string;
+
+        try {
+            id = carburetor.subscribe(onStoreChange, transferCompletedReads(reads, requestedId));
+        } catch (error) {
+            // A source can register before throwing; the explicit id makes rollback possible.
+            carburetor.unsubscribe(requestedId);
+            throw error;
+        }
+
         if (current) {
             current.carburetor.unsubscribe(current.id);
         }
-
-        // The subscription receives this hook's closed set by identity after selection finished.
-        const id = carburetor.subscribe(onStoreChange, transferCompletedReads(reads));
 
         active.current = {carburetor, id, reads};
     }, [carburetor]);
@@ -252,14 +263,6 @@ export const useCarburetorValue = <T extends object, R>(
             return entry.value;
         }
 
-        if (entry !== null && entry.filled && entry.reads !== undefined &&
-            entry.carburetor === carburetor && entry.select === select &&
-            entry.isEqual === isEqual && entry.version === version) {
-            // Restore the read set paired with this cached value if a nested observation moved it.
-            pendingReads.current = entry.reads!;
-            return entry.value;
-        }
-
         view.current = resolveView(view.current, carburetor, recordRead);
 
         // Matched against the last learned recording; a Set is built only once the paths diverge.
@@ -282,7 +285,7 @@ export const useCarburetorValue = <T extends object, R>(
 
             const readsCoverSelection = noReadDrift && sameCarburetor && entry !== null &&
                 entry.isEqual === isEqual && isEqual === sameSelection &&
-                fresh === entry.liveSelection
+                Object.is(fresh, entry.liveSelection)
                 && (reads.covered(entry.reads!) || coversReads(reads.spill(), entry.reads!));
             const canReuseInlineSelection = readsCoverSelection;
 
