@@ -28,6 +28,7 @@ const PUBLIC_SURFACE = [
     'deepClone',
     'diagnostics',
     'getInitialResourceData',
+    'keyedComputed',
     'persist',
     'resourceState',
     'shallowEqual',

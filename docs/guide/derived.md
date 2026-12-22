@@ -96,6 +96,11 @@ only when the reference actually changed — an in-place mutation of an exotic r
 and `next` would alias the same mutated object and there would be nothing new for `equals` to
 compare.
 
+A body takes no arguments, and props are not dependencies. For a value that belongs to an id and is read
+in several places, `keyedComputed((read, id: string) => …)` returns one shared computed per id:
+`this.useComputed(todoLabel(this.props.id))`. See
+[One value per id](../examples/derived.md#one-value-per-id-keyedcomputed).
+
 ## Derived lists
 
 A computed feeding a list should return ids or plain values, with each row reading the store

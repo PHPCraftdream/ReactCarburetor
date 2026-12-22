@@ -75,6 +75,7 @@ do not redeclare it.
 | export                                        | purpose                                     |
 |-----------------------------------------------|---------------------------------------------|
 | `computed(body, options?)`                    | Memoized derived value; `options.equals` judges the result by content instead of by reference. |
+| `keyedComputed(body, options?)`               | One shared memoized value per string or number key: `todoLabel(id)`. |
 | `transaction(body)`                           | One notification pass for a group of writes. |
 | `UpdateThrottle` / `ComponentUpdateThrottle(ms)` | Coalescing for streaming sources; `UpdateThrottle` is the preferred name, the long one is kept. |
 | `ResourceCarburetor(loader, options?)`        | Async state with status and cancellation; `options` carries `key`, `ttl`, `maxEntries`, `scheduler`. |

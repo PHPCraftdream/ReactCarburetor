@@ -20,7 +20,7 @@ use crate::{Diagnostic, Source};
 pub const RULE: &str = "carburetor/no-computed-get-in-computed";
 
 /// The factories that take a computed body.
-const COMPUTED_FACTORIES: [&str; 1] = ["computed"];
+const COMPUTED_FACTORIES: [&str; 2] = ["computed", "keyedComputed"];
 
 /// The reader parameter a computed body was handed, when it named one.
 fn reader_name<'a>(call: &'a CallExpression<'a>) -> Option<&'a str> {
@@ -48,7 +48,7 @@ fn first_parameter_name<'a>(parameters: &'a FormalParameters<'a>) -> Option<&'a 
         .map(|identifier| identifier.name.as_str())
 }
 
-/// Whether a call is `computed(...)`.
+/// Whether a call is `computed(...)` or `keyedComputed(...)`.
 fn is_computed_factory(callee: &Expression<'_>) -> bool {
     match callee {
         Expression::Identifier(identifier) => {
@@ -155,6 +155,15 @@ mod tests {
         let source = "const total = computed((read) => {\n    return store.getData().x;\n});\n";
 
         assert_eq!(lines(&diagnose(source, check)), [2]);
+    }
+
+    #[test]
+    fn a_direct_read_inside_a_keyed_computed_is_reported() {
+        let direct = "const row = keyedComputed((read, id) => {\n    return store.getData()[id];\n});\n";
+        let tracked = "const row = keyedComputed((read, id) => read(store)[id]);\n";
+
+        assert_eq!(lines(&diagnose(direct, check)), [2]);
+        assert_eq!(lines(&diagnose(tracked, check)), [] as [usize; 0]);
     }
 
     #[test]

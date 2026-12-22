@@ -374,7 +374,9 @@ pub(super) fn rule_possible(rule: &str, text: &str, bases: &Bases) -> bool {
             any(component) && LIFECYCLE_MARKERS.iter().any(|marker| text.contains(marker))
         }
         lifecycle::require_bind_for_passed_method::RULE => any(component),
-        data::reads::no_computed_get_in_computed::RULE => text.contains("computed"),
+        data::reads::no_computed_get_in_computed::RULE => {
+            text.contains("computed") || text.contains("keyedComputed")
+        }
         data::reads::no_get_data_in_render::RULE => text.contains("getData"),
         data::reads::no_use_carburetor_outside_render::RULE => {
             any(component) && (text.contains("useCarburetor") || text.contains("useComputed"))

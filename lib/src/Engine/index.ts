@@ -26,7 +26,8 @@ export * from '../Carburetor/Store/Diagnostics/Internal/Action/action';
 export * from '../Carburetor/Store/Utils/deepClone';
 
 export * from '../Carburetor/Derived/Computed';
-export * from '../Carburetor/Derived/computedFactory';
+export * from '../Carburetor/Derived/Factories/computedFactory';
+export * from '../Carburetor/Derived/Factories/keyedComputed';
 
 export * from '../Carburetor/Resource/Slot/getInitialResourceData';
 export * from '../Carburetor/Resource/ResourceCarburetor';

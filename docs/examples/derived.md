@@ -82,6 +82,42 @@ console.log(label.get()); // '3 item(s)'
 Pitfall: calling `inner.get()` directly inside a body bypasses tracking and leaves the outer
 value stale — pass the inner computed through `read`.
 
+## One value per id: `keyedComputed`
+
+A computed body cannot take arguments, and a component's props are not dependencies. When a derived
+value belongs to an id and several components read it, `keyedComputed` gives each key its own
+computed: the same key returns the same value, so its readers share one evaluation.
+
+<!-- example:file examples/api/computed/advanced/Keyed.tsx -->
+```tsx
+import {AntiHookComponent, Carburetor, keyedComputed} from '@react-carburetor/core';
+
+interface ITodos {
+    items: Record<string, {title: string; done: boolean}>;
+}
+
+const todos = new Carburetor<ITodos>({items: {a1: {title: 'Buy milk', done: false}}});
+
+const todoLabel = keyedComputed((read, id: string) => {
+    const {title, done} = read(todos).items[id];
+
+    return `${done ? '[x]' : '[ ]'} ${title}`;
+});
+
+console.log(todoLabel('a1').get());                  // '[ ] Buy milk'
+console.log(todoLabel('a1') === todoLabel('a1'));    // true: one value per id
+
+export class TodoLabel extends AntiHookComponent<{id: string}> {
+    render() {
+        return <span>{this.useComputed(todoLabel(this.props.id))}</span>;
+    }
+}
+```
+
+The key is a string or a number. Values nobody holds are collected, so there is nothing to clear.
+
+Pitfall: for a value only one component uses, `connectSelection` or plain reads in render are simpler.
+
 ## The `Computed` class and explicit types
 
 `computed()` is a thin factory over the `Computed` class. When you want the body and options

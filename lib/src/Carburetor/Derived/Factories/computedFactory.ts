@@ -1,5 +1,5 @@
-import {IComputedOptions, TComputeBody} from "../Models/Derived";
-import {Computed} from "./Computed";
+import {IComputedOptions, TComputeBody} from "../../Models/Derived";
+import {Computed} from "../Computed";
 
 /**
  * Builds a memoized derived value from the body that computes it.

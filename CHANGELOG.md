@@ -11,6 +11,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `ResourceCache.setAnswer(args, data)` installs an answer the caller already has, such as what a save returned, as a
   fresh Success. A request in flight for the entry is cancelled and its awaiters resolve.
+- `keyedComputed((read, key) => ...)` returns one shared `Computed` per string or number key. A key nobody uses is
+  collected. `carburetor/no-computed-get-in-computed` checks its body too.
 
 ### Changed
 
@@ -19,6 +21,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   kept the socket until unmount after `open` turned false, and did not reopen it afterwards. A `useEffects` that
   returns early now ends the effects below the `return`. An effect declared outside `useEffects` still lives until
   unmount, and a pass that throws ends nothing.
+- The README keeps installation and the core ideas; its reference part moved to `docs/guide/`.
 
 ## [0.4.0] - 2026-12-07
 

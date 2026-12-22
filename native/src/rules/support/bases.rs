@@ -247,9 +247,15 @@ pub const SYNCHRONOUS_CALLBACKS: [&str; 12] = [
 /// Each name protects an existing rule that inspects the callback body in place: `useEffect`
 /// protects `no-async-effect` and `require-effect-deps`, `update` protects the draft tracking in
 /// `support/walk.rs` and `no-async-transaction`, `transaction` protects `no-async-transaction`,
-/// `computed` protects `no-computed-get-in-computed`. Moving a closure out from under one of those
+/// `computed` and `keyedComputed` protect `no-computed-get-in-computed`. Moving a closure out from under one of those
 /// rules would blind it, which is worse than the allocation being reported.
-pub const EXCLUDED_CALLBACK_APIS: [&str; 4] = ["useEffect", "update", "transaction", "computed"];
+pub const EXCLUDED_CALLBACK_APIS: [&str; 5] = [
+    "useEffect",
+    "update",
+    "transaction",
+    "computed",
+    "keyedComputed",
+];
 
 /// The tracked-data APIs a render-executing closure may not call.
 ///

@@ -31,7 +31,8 @@ export * from './Store/Diagnostics/Internal/Action/action';
 export * from './Store/Utils/deepClone';
 
 export * from './Derived/Computed';
-export * from './Derived/computedFactory';
+export * from './Derived/Factories/computedFactory';
+export * from './Derived/Factories/keyedComputed';
 
 export * from './Resource/Slot/getInitialResourceData';
 export * from './Resource/ResourceCarburetor';
