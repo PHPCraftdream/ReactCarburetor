@@ -2,7 +2,6 @@ import {IResourceResolution, IResourceSource, IResourceView, TResourceArgs} from
 import {TReadonly} from '../Carburetor/Models/Base';
 import {EResourceStatus} from '../Carburetor/Models/Enums/EResourceStatus';
 import {TPath} from '../Carburetor/Models/Paths';
-import {isCacheSupersededError} from '../Carburetor/Resource/Cache/Reader/isCacheSupersededError';
 import {resourceReader} from '../Carburetor/Resource/Cache/Reader/resourceReader';
 import {createReadProxy} from '../Carburetor/Store/Tracking/createReadProxy';
 import {isTrackable} from '../Carburetor/Store/Tracking/isTrackable';
@@ -328,23 +327,15 @@ export const createResourceReader = <T, TArgs extends TResourceArgs, R>(
                 settlement = undefined;
                 if (started !== generation || !active || !committed) return;
                 const settled = source.resolve(...committed.args);
-                if (settled.path !== path || (superseded
-                    && (settled.view.status === EResourceStatus.Pending || settled.view.refreshing))) return;
-                if (!resourceReader.rearm(settled.view)
-                    && !(superseded && settled.present === false
-                        && resourceReader.worthFetching(settled.view))) return;
+                if (settled.path !== path || !resourceReader.loadAgain(settled, superseded)) return;
                 // Terminal demand is independent of selected equality. The next effect loads.
                 token = {};
                 committed = {...committed, resolution: settled, token};
                 notify?.();
             };
             // Own both terminal branches before any post-load evaluation can throw.
-            void loading.then(() => finish(false), (error: unknown) => {
-                if (!isCacheSupersededError(error, source, loading)) {
-                    if (settlement === loading) settlement = undefined;
-                    throw error;
-                }
-                finish(true);
+            resourceReader.observe(loading, source, finish, () => {
+                if (settlement === loading) settlement = undefined;
             });
             // Adopt ordinary Pending without changing a data-only selector's lifecycle token.
             if (refresh()) notify?.();

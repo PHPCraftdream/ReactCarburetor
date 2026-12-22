@@ -78,6 +78,21 @@ describe('the engine entry point', () => {
 });
 
 describe('forbidden imports', () => {
+    test('only the settlement module may make a cache cancellation', () => {
+        const slot = 'lib/src/Carburetor/Resource/Slot/createCacheSupersededError.ts';
+        const runtime = 'lib/src/Carburetor/Resource/Cache/State/Runtime';
+        const files = {
+            [slot]: 'export const createCacheSupersededError = 1;\n',
+            [`${runtime}/requestSettlement.ts`]:
+                "export * from '../../../Slot/createCacheSupersededError';\n",
+            [`${runtime}/other.ts`]: "import '../../../Slot/createCacheSupersededError';\n",
+        };
+        const violations = check(files);
+
+        expect(rulesOf(violations)).toEqual(['one-module-cancels-cache-requests']);
+        expect(violations[0].chain).toEqual([`${runtime}/other.ts`, slot]);
+    });
+
     test('an engine layer importing the hooks bridge is reported, by relative path or alias', () => {
         const violations = check({
             'lib/src/Carburetor/Store/a.ts': "import '../../Interop/hook';\n",

@@ -5,7 +5,6 @@ import {EResourceStatus} from "../../../Models/Enums/EResourceStatus";
 import {TPath} from "../../../Models/Paths";
 import {IResourceSource, TResourceArgs} from "../../../Models/Resource";
 import {ICarburetorSubscription} from "../../../Models/Store";
-import {isCacheSupersededError} from "../../../Resource/Cache/Reader/isCacheSupersededError";
 import {resourceReader} from "../../../Resource/Cache/Reader/resourceReader";
 import {completeReads} from "../../../Store/Tracking/Observation/completeReads";
 import {sameReads} from "../../../Store/Tracking/Observation/sameReads";
@@ -85,12 +84,8 @@ export class DeferredResourceLoad<T, TArgs extends TResourceArgs> {
         if (slot.resourceLoads === loads) loads.set(path, loading);
 
         const started: IStartedLoad = {slot, loads, loading};
-        void loading.then(() => this.finish(started, false), (error: unknown) => {
-            if (!isCacheSupersededError(error, source, loading)) {
-                if (this.isRunning(started)) loads.delete(path);
-                throw error;
-            }
-            this.finish(started, true);
+        resourceReader.observe(loading, source, superseded => this.finish(started, superseded), () => {
+            if (this.isRunning(started)) loads.delete(path);
         });
 
         // Observe publication at this start, before another queued load can retire it.
@@ -143,14 +138,9 @@ export class DeferredResourceLoad<T, TArgs extends TResourceArgs> {
         if (!this.isFiled(slot)) return;
 
         const settled = source.resolve(...args);
-        if (!this.isFiled(slot) || slot.resourceLoads !== loads || loads.has(path)
-            || settled.path !== path || (superseded
-            && (settled.view.status === EResourceStatus.Pending || settled.view.refreshing))) return;
+        if (!this.isFiled(slot) || slot.resourceLoads !== loads || loads.has(path) || settled.path !== path) return;
 
-        if (resourceReader.rearm(settled.view)
-            || (superseded && settled.present === false && resourceReader.worthFetching(settled.view))) {
-            this.owner.forceUpdate();
-        }
+        if (resourceReader.loadAgain(settled, superseded)) this.owner.forceUpdate();
     }
 
     /**

@@ -2,6 +2,7 @@ import {EResourceStatus} from '../../../Models/Enums/EResourceStatus';
 import {IResourceResolution, IResourceView} from '../../../Models/Resource';
 import {TPath, TPathRecorder} from '../../../Models/Paths';
 import {joinPath} from '../../../Store/Paths/joinPath';
+import {isCacheSupersededError} from './isCacheSupersededError';
 
 /** Own view fields whose joined paths are memoized per entry path. */
 const FIELD_PATH_FIELDS = ['invalidated', 'failed', 'refreshing', 'updatedAt', 'isIdle', 'status',
@@ -83,5 +84,38 @@ export const resourceReader = {
     /** Whether an invalidation survived the request that just settled. */
     rearm<T>(view: IResourceView<T>): boolean {
         return view.invalidated && view.stale && !view.refreshing && !view.failed;
+    },
+
+    /** Whether a reader asks for another load once the one it started has ended.
+     *
+     * @param resolution - the entry as it is now.
+     * @param superseded - the load was cancelled before its loader ran, rather than answered.
+     */
+    loadAgain<T>(resolution: IResourceResolution<T>, superseded: boolean): boolean {
+        const {view, present} = resolution;
+        // A superseded load whose successor is running leaves the entry to it.
+        if (superseded && (view.status === EResourceStatus.Pending || view.refreshing)) return false;
+        return resourceReader.rearm(view)
+            || (superseded && present === false && resourceReader.worthFetching(view));
+    },
+
+    /** Observes an automatic load. Its end, the cache's own cancellation included, reaches `ended`; any
+     * other rejection is the source's and is thrown on after `failed`.
+     *
+     * @param loading - the promise `load` returned.
+     * @param source - the source it was asked of.
+     * @param ended - gets whether the load was superseded before its loader ran.
+     * @param failed - forgets the load before its rejection is thrown on.
+     */
+    observe(
+        loading: Promise<void>, source: object, ended: (superseded: boolean) => void, failed: () => void
+    ): void {
+        void loading.then(() => ended(false), (error: unknown) => {
+            if (!isCacheSupersededError(error, source, loading)) {
+                failed();
+                throw error;
+            }
+            ended(true);
+        });
     },
 };

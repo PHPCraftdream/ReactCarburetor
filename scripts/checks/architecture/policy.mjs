@@ -41,6 +41,13 @@ export const POLICY = {
             kinds: ['value', 'dynamic'],
         },
         {
+            id: 'one-module-cancels-cache-requests',
+            why: 'a cancellation names the promise it cancels; only the settlement module may make one',
+            from: /^lib\/src\/(?!Carburetor\/Resource\/Cache\/State\/Runtime\/requestSettlement\.ts$)/,
+            to: /\/createCacheSupersededError\.ts$/,
+            kinds: ['value', 'dynamic'],
+        },
+        {
             id: 'runtime-does-not-load-testing',
             why: 'the testing helpers are their own entry point; runtime code may name their types only',
             from: RUNTIME,
