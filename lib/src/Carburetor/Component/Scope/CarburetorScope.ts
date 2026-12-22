@@ -4,7 +4,6 @@ import {SCOPE_TESTING_VISIT, ITestingScopeVisit} from '../../Store/Utils/Models'
 import {ICarburetorToken} from "../../Models/Tooling";
 import {diagnostics} from "../../Store/Diagnostics/DiagnosticsInstance";
 import {storeLifecycle} from '../../Store/Diagnostics/Internal/StoreLifecycle';
-import {Carburetor} from '../../Store/Carburetor';
 import type {ITestClock} from '../../../Testing/ITestClock';
 import {IS_DEVELOPMENT} from "../../Store/Utils/DevelopmentFlag";
 import {deepClone} from "../../Store/Utils/deepClone";
@@ -34,6 +33,8 @@ export class CarburetorScope implements ITestingScopeVisit {
     protected lazyHydration: IDict<unknown> | undefined = undefined;
     /** Distinct owned instances in order of first ownership; disposed in reverse. */
     protected readonly creationOrder: unknown[] = [];
+    /** The members of `creationOrder`, so that recording an owner does not search the whole list. */
+    private readonly owned = new Set<unknown>();
     /** Token ids whose factories are running, for dependency-cycle errors. */
     protected readonly resolving: string[] = [];
     /** Set once by dispose(); get, set and hydrate refuse afterwards. */
@@ -59,7 +60,7 @@ export class CarburetorScope implements ITestingScopeVisit {
      * @param instance - instance to attach the scope's test clock to when it is an engine store
      */
     protected attachClock(instance: unknown): void {
-        if (this.testClock && instance instanceof Carburetor) storeLifecycle.useClock(instance, this.testClock);
+        if (this.testClock && storeLifecycle.isStore(instance)) storeLifecycle.useClock(instance, this.testClock);
     }
 
     /** Visits owned instances and descendant scope instances.
@@ -119,7 +120,7 @@ export class CarburetorScope implements ITestingScopeVisit {
         }
         this.instances.set(token.id, created);
         this.attachClock(created);
-        if (!this.creationOrder.includes(created)) this.creationOrder.push(created);
+        this.own(created);
         // Own keys only: a token named like an Object.prototype member must not match.
         if (this.lazyHydration !== undefined && Object.prototype.hasOwnProperty.call(this.lazyHydration, token.id)) {
             try {
@@ -141,6 +142,16 @@ export class CarburetorScope implements ITestingScopeVisit {
         return created;
     }
 
+    /** Records an instance as owned, once, in the order of first ownership.
+     *
+     * @param instance - instance this scope disposes from now on
+     */
+    private own(instance: unknown): void {
+        if (this.owned.has(instance)) return;
+        this.owned.add(instance);
+        this.creationOrder.push(instance);
+    }
+
     /**
      * Replaces an instance — useful for tests and for hydrating a prepared store.
      *
@@ -152,8 +163,8 @@ export class CarburetorScope implements ITestingScopeVisit {
         if (this.disposed) throw new Error('CarburetorScope: scope is disposed');
         const old = this.instances.get(token.id);
         if (old === undefined || old !== instance) {
-            if (!this.creationOrder.includes(instance)) this.creationOrder.push(instance);
-            if (old !== undefined && !this.creationOrder.includes(old)) this.creationOrder.push(old);
+            this.own(instance);
+            if (old !== undefined) this.own(old);
         }
         this.instances.set(token.id, instance);
         this.attachClock(instance);
@@ -224,6 +235,7 @@ export class CarburetorScope implements ITestingScopeVisit {
             } catch (error) { fail(error); }
         }
         this.creationOrder.length = 0;
+        this.owned.clear();
         this.instances.clear();
         const parent = this.scopeParent;
         if (parent) {

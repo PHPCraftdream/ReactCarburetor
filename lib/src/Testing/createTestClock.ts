@@ -1,5 +1,4 @@
 import {ITestClock as ITestClockApi} from './ITestClock';
-import {Carburetor} from '../Carburetor/Store/Carburetor';
 import {storeLifecycle} from '../Carburetor/Store/Diagnostics/Internal/StoreLifecycle';
 
 /**
@@ -78,7 +77,7 @@ export const createTestClock = (): ITestClockApi => {
         clearTimeout: (id): void => { jobs.delete(id); },
         get pending(): number { return jobs.size; },
         attach: (store: object): void => {
-            if (!(store instanceof Carburetor)) {
+            if (!storeLifecycle.isStore(store)) {
                 throw new TypeError('createTestClock.attach: expected a Carburetor store');
             }
             storeLifecycle.useClock(store, clockApi);

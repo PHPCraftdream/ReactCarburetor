@@ -361,3 +361,82 @@ describe('a store lifecycle is shared across a CJS/ESM split', () => {
         });
     });
 });
+
+/**
+ * A test clock and a scope of one copy have to drive a store of the other: an `instanceof` of the local
+ * class refused it outright in `attach`, and silently left it on real timers in a scope.
+ */
+const SHARED_CLOCK_SCRIPT = `
+const path = require('path');
+
+const toFileUrl = (file) => 'file:///' + path.resolve(file).split(path.sep).join('/');
+const cjsRoot = process.env.CJS_ROOT;
+const esmRoot = process.env.ESM_ROOT;
+
+console.error = () => {};
+
+(async () => {
+    const load = async (name) => ({
+        cjs: require(path.join(cjsRoot, name, 'index.js')),
+        esm: await import(toFileUrl(path.join(esmRoot, name, 'index.mjs'))),
+    });
+    const core = await load('Carburetor');
+    const testing = await load('Testing');
+    const results = {};
+
+    for (const [helpers, stores] of [['esm', 'cjs'], ['cjs', 'esm']]) {
+        class Timed extends core[stores].Carburetor {
+            fired = 0;
+            arm() {
+                this.after(100, () => this.fired++);
+            }
+        }
+
+        const clock = testing[helpers].createTestClock();
+        const attached = new Timed({});
+        clock.attach(attached);
+        const scope = testing[helpers].createTestScope(undefined, {clock});
+        const scoped = scope.get(core[helpers].carburetorToken(() => new Timed({})));
+
+        attached.arm();
+        scoped.arm();
+        clock.advance(99);
+        const early = attached.fired + scoped.fired;
+        clock.advance(1);
+        results[helpers + ' helpers, ' + stores + ' store'] = [early, attached.fired, scoped.fired];
+        scope.dispose();
+    }
+
+    process.stdout.write(JSON.stringify(results));
+})().catch((error) => {
+    process.stderr.write(String((error && error.stack) || error));
+    process.exit(1);
+});
+`;
+
+describe('a test clock drives a store across a CJS/ESM split', () => {
+    const name = 'attach() and a test scope of one copy run the timers of the other copy on the clock';
+
+    test(name, () => {
+        const esmEntry = path.join(ESM_ROOT, 'Testing', 'index.mjs');
+
+        if (!existsSync(esmEntry)) {
+            throw new Error(MISSING_DIST_MESSAGE);
+        }
+
+        const result = spawnSync(process.execPath, ['-e', SHARED_CLOCK_SCRIPT], {
+            encoding: 'utf8',
+            env: {...process.env, CJS_ROOT, ESM_ROOT},
+        });
+
+        if (result.error) {
+            throw result.error;
+        }
+
+        expect(result.status, result.stderr).toEqual(0);
+        expect(JSON.parse(result.stdout)).toEqual({
+            'esm helpers, cjs store': [0, 1, 1],
+            'cjs helpers, esm store': [0, 1, 1],
+        });
+    });
+});

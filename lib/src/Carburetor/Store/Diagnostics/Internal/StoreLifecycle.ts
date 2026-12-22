@@ -1,5 +1,6 @@
 import type {ITestClock} from '../../../../Testing/ITestClock';
 import {sharedSingleton} from '../../Utils/sharedSingleton';
+import {CARBURETOR_FLUSH, IInternalSubscriptionProtocol} from '../../Utils/Models';
 import {noop} from '../../Utils/Graph/Events/noop';
 /** A pending owned timer, re-homable between global and clock timelines. */
 interface TimerEntry {
@@ -42,6 +43,16 @@ class StoreLifecycle {
     }));
     /** The error every use after disposal throws. */
     private readonly disposedError = (): Error => new Error('Carburetor: store has been disposed');
+    /** Whether a value is a Carburetor store, made by this copy of the library or by another: an ESM and a
+     * CJS copy have their own classes, so the marker is a method under a `Symbol.for` key.
+     *
+     * @param value - candidate of any shape
+     */
+    public isStore(value: unknown): value is object {
+        return typeof value === 'object' && value !== null
+            && typeof (value as IInternalSubscriptionProtocol)[CARBURETOR_FLUSH] === 'function';
+    }
+
     /** Attach a test clock to a real Carburetor store at scope handout.
      *
      * Attaching the same clock again is a no-op. Attaching a different clock moves every pending
