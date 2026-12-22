@@ -346,6 +346,31 @@ class RenameForm extends Component<{onRename: (name: string) => void}> {
 
 Invalidating is not forgetting: the data remains readable while the refetch is scheduled.
 
+When the server answers a save with the new value, there is nothing to refetch: `setAnswer(args, data)`
+installs it as a fresh answer and cancels a load for the same entry that is still in flight.
+
+<!-- example:file examples/api/resources/resource-cache/set-answer.ts -->
+```ts
+import {ResourceCache} from '@react-carburetor/core';
+
+interface Profile {
+    id: string;
+    name: string;
+}
+
+declare function fetchProfile(id: string): Promise<Profile>;
+declare function saveProfile(id: string, name: string): Promise<Profile>;
+
+export const profiles = new ResourceCache<Profile, [string]>((id: string) => fetchProfile(id));
+
+export const renameProfile = async (id: string, name: string): Promise<void> => {
+    const saved = await saveProfile(id, name);
+
+    // Readers of the entry show the saved profile at once; no second request is made.
+    profiles.setAnswer([id], saved);
+};
+```
+
 An entry can fail; the state's `error` is only a string, so use `getFailure(args)` when
 you need the raw rejection (an `Error`, a server payload, whatever the loader threw).
 

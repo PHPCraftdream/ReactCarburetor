@@ -268,6 +268,8 @@ Three decisions are worth knowing because they differ from the hooks libraries:
 - **`invalidate` does not refetch.** It marks entries stale; the ones on screen refetch themselves on
   the next render. A cache of two hundred entries should not fire two hundred requests because one
   mutation succeeded.
+- **A saved value needs no refetch.** `setAnswer([id], saved)` installs what the server returned as a fresh
+  answer, and cancels an older load of that entry still in flight.
 
 A failed entry is not retried automatically — that would loop. Call `refresh(args)` to try again,
 or `invalidate(args)` / `invalidateAll()` to re-arm mounted readers; their retry starts after

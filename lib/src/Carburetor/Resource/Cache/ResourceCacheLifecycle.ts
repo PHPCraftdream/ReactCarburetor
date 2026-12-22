@@ -84,6 +84,60 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
         return this[R.fetch](key, args, false, true);
     }
 
+    /** Install an answer the caller already has, such as what a successful save returned.
+     *
+     * The entry becomes a fresh Success: its age starts now, and an earlier failure or invalidation
+     * is over. A request in flight for the key was started before this answer, so it is cancelled,
+     * its late result is ignored, and its awaiters resolve.
+     *
+     * @param args - loader arguments identifying the entry, as an array.
+     * @param data - the answer, stored as is.
+     */
+    public setAnswer(args: TArgs, data: T): void {
+        if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
+        const key = this[R.keyOf](args);
+        this[R.touch](key);
+        // The key function is the caller's code and may dispose the cache.
+        if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
+
+        const entry = this.data.entries[key];
+        const prepared = prepareCacheRequest(this.data, key, entry);
+        const next: IResourceEntry<T> = {...getInitialCacheEntry<T>(), data, updatedAt: storeLifecycle.now(this)};
+        applyResourceStatus(next, EResourceStatus.Success);
+
+        // Detached before the publication, so nobody sees the cancelled request's Idle in between.
+        const runtime = this[R.runtimeFor](key);
+        const request = runtime?.request;
+        if (runtime) {
+            runtime.request = undefined;
+            runtime.answer = undefined;
+        }
+        if (this[R.isRetentionFree](key)) this[R.eviction].release();
+
+        try {
+            if (prepared) {
+                prepared.entries[key] = next;
+                this[R.installState](prepared, {origin: 'operational', owner: {}, representation: 'owned-operational'});
+            } else {
+                if (!entry) this[R.eviction].create();
+                try {
+                    this.draft.entries[key] = next;
+                } finally {
+                    this.emitUpdate();
+                }
+            }
+        } finally {
+            if (runtime) this[R.runtimeRecords] = trimCacheRuntime(this[R.runtimeRecords], key, runtime);
+            if (request) {
+                request.controller.abort();
+                // Deferred the way clear() defers it: when the request is still publishing its own
+                // Pending state, its superseded rejection has to land first.
+                void Promise.resolve().then(() => request.resolve());
+            }
+        }
+        if (!storeLifecycle.isDisposed(this)) this[R.evict]();
+    }
+
     /** Return a ready value or throw its pending request or raw failure.
      *
      * @param args - arguments identifying the cache key.

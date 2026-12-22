@@ -7,6 +7,11 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `ResourceCache.setAnswer(args, data)` installs an answer the caller already has, such as what a save returned, as a
+  fresh Success. A request in flight for the entry is cancelled and its awaiters resolve.
+
 ### Changed
 
 - An effect declared in `useEffects` (`useEffect`, `useStoreEffect`, `useEvent`) is cleaned up once a pass stops

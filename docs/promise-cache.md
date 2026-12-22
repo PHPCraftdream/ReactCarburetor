@@ -19,7 +19,7 @@ becomes a framework:
 - **refetch on window focus, reconnect or interval** — no global listeners are installed;
 - **pagination and infinite lists** — no cursor or page-merging logic;
 - **normalisation** — entries are whatever the loader returned, not a graph of entities;
-- **optimistic updates** — a mutation is the consumer's own store write.
+- **optimistic updates** — there is no rollback; `setAnswer` installs an answer that is already known.
 
 ## The shape of the data
 
@@ -104,6 +104,7 @@ explicit re-arm; aborting a retry does not cause an automatic failure loop.
 | `getEntry(...args)` | The entry as it is now, with a `stale` verdict. Does not start anything, and does not write — `Carburetor.read` is the tracked-read API, so this one is named after `getData`. |
 | `load(...args)` | Resolves from the cache when fresh, otherwise fetches. Concurrent identical calls share one request. |
 | `refresh(...args)` | Always fetches, ignoring freshness. Replaces the entry on success, keeps it on failure. An in-flight request for the key is restarted; the earlier handle promise settles with the new request's outcome. |
+| `setAnswer(args, data)` | Installs an answer the caller already has, such as what a save returned: a fresh Success whose age starts now, with any earlier failure or invalidation over. `args` is an array, as in `useResourceValue`. A request in flight for the key is older than this answer, so it is cancelled, its late result is ignored and its awaiters resolve. |
 | `clear()` | Cancels every in-flight request and removes every entry in one publication (replaces `forgetAll`), including a request whose entry a public replacement removed. |
 | `invalidate(args)` | Marks one entry stale without touching its data. Never refetches: entries being read refetch on their next read, and `refresh` fetches one now. Also clears `failed`, re-arming an entry whose last attempt failed. |
 | `invalidateAll()` | Marks every entry stale and re-arms any failed entry, the usual move after a write the server accepted. Never refetches. |
