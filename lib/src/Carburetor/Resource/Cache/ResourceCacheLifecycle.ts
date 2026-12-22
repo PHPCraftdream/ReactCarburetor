@@ -17,10 +17,10 @@ import {reportRecoveryFailure} from "../../Store/Diagnostics/Failures/reportReco
 import {getInitialCacheEntry} from "./State/getInitialCacheEntry";
 import {prepareCacheRequest} from "./State/prepareCacheRequest";
 import {entryCopies} from "./State/Mutation/entryCopies";
+import {writableEntry} from "./State/Mutation/writableEntry";
 import {ICacheRequest, ICacheRuntime} from "./State/Runtime/Models";
 import {ResourceCacheState} from "./State/Runtime/ResourceCacheState";
 import {trimCacheRuntime} from "./State/Runtime/Registry";
-import {writableEntry} from "./State/Mutation/writableEntry";
 import {applyResourceStatus} from "../Status/applyResourceStatus";
 
 const noop = (): void => undefined;
@@ -296,17 +296,14 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
                         if (!entry) {
                             if (current?.status === EResourceStatus.Pending) this[R.removeEntries]([key], false);
                         } else if (current && entryCopies.holdSame(current, written as IResourceEntry<T>)) {
-                            try {
-                                // No request is left for the key, so the entry claims none: a cancelled
-                                // predecessor's Pending becomes Idle.
-                                const restored = writableEntry(this.data, this.draft, key, current);
+                            // No request is left for the key, so the entry claims none: a cancelled
+                            // predecessor's Pending becomes Idle.
+                            this[R.writeEntry](key, current, request, (restored) => {
                                 applyResourceStatus(restored(), priorStatus === EResourceStatus.Pending
                                     ? EResourceStatus.Idle : priorStatus as EResourceStatus);
                                 restored().error = priorError;
                                 restored().refreshing = false;
-                            } finally {
-                                this.emitUpdate();
-                            }
+                            });
                         }
                     } catch (recovery: unknown) {
                         // The publication failure stays the request's rejection.
@@ -425,8 +422,7 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
         const invalidated = request.invalidationEpoch !== runtime.invalidationEpoch;
         runtime.answer = undefined;
         if (this[R.isRetentionFree](key)) this[R.eviction].release();
-        try {
-            const current = writableEntry(this.data, this.draft, key, entry);
+        this[R.writeEntry](key, entry, request, (current) => {
             applyResourceStatus(current(), EResourceStatus.Success);
             current().data = data;
             current().error = undefined;
@@ -434,9 +430,7 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
             current().refreshing = false;
             current().invalidated = invalidated;
             current().failed = false;
-        } finally {
-            this.emitUpdate();
-        }
+        });
         this[R.runtimeRecords] = trimCacheRuntime(this[R.runtimeRecords], key, runtime);
         this[R.evict]();
     }
@@ -479,15 +473,12 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
         const status = hasData ? entry.status : EResourceStatus.Error;
         runtime.answer = {key, entry, failure: {value: error, message, status}};
         const invalidated = request.invalidationEpoch !== runtime.invalidationEpoch;
-        try {
-            const current = writableEntry(this.data, this.draft, key, entry);
+        this[R.writeEntry](key, entry, request, (current) => {
             current().error = message;
             current().refreshing = false;
             current().failed = !invalidated;
             if (!hasData) applyResourceStatus(current(), EResourceStatus.Error);
-        } finally {
-            this.emitUpdate();
-        }
+        });
         this[R.evict]();
         if (thrown) throw thrown.error;
     }

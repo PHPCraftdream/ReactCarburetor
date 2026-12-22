@@ -21,6 +21,7 @@ import {joinPath} from "../../../../Store/Paths/joinPath";
 import {applyResourceStatus} from "../../../Status/applyResourceStatus";
 import {buildCacheRestore} from "../buildCacheRestore";
 import {entryCopies} from "../Mutation/entryCopies";
+import {writableEntry} from "../Mutation/writableEntry";
 import {removeCacheEntries} from "../Mutation/removeCacheEntries";
 import {prepareCacheInvalidation} from "../Mutation/prepareCacheInvalidation";
 import {applyCacheInvalidation} from "../Mutation/applyCacheInvalidation";
@@ -522,6 +523,29 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
         return !this[R.hasRequest](key) && !this[S.subscriberIndex].hasReaderAt(joinPath('entries', key));
     }
 
+    /** Write one existing entry and publish once, through an owned copy when the state is locked.
+     *
+     * @param key - encoded cache key.
+     * @param entry - the entry read from the current root.
+     * @param owner - attribution of a replacement root.
+     * @param mutate - applies the write; it asks `current` anew before each field.
+     */
+    public [R.writeEntry](
+        key: string, entry: IResourceEntry<T>, owner: object, mutate: (current: () => IResourceEntry<T>) => void
+    ): void {
+        const copy = entryCopies.forWrite(this.data, key, entry);
+        if (copy) {
+            mutate(() => copy.entries[key]);
+            this[R.installState](copy, {origin: 'operational', owner, representation: 'owned-operational'});
+            return;
+        }
+        try {
+            mutate(writableEntry(this.data, this.draft, key, entry));
+        } finally {
+            this.emitUpdate();
+        }
+    }
+
     /** Detach a request before abort listeners and reset only its surviving cancellation.
      *
      * @param key - encoded cache key.
@@ -549,15 +573,11 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
         }
         const retryFailed = request.retryingFailure || runtime.answer?.failure !== undefined;
         try {
-            try {
-                const draft = this.draft;
-                if (entry.status === EResourceStatus.Pending)
-                    applyResourceStatus(draft.entries[key], EResourceStatus.Idle);
-                else draft.entries[key].refreshing = false;
-                draft.entries[key].failed ||= retryFailed;
-            } finally {
-                this.emitUpdate();
-            }
+            this[R.writeEntry](key, entry, request, (current) => {
+                if (entry.status === EResourceStatus.Pending) applyResourceStatus(current(), EResourceStatus.Idle);
+                else current().refreshing = false;
+                current().failed ||= retryFailed;
+            });
         } finally {
             if (originalEntry && kept() &&
                 this[R.runtimeFor](key) === runtime && runtime.generation === request.generation &&

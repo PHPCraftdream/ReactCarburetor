@@ -124,4 +124,6 @@ export class R {
     public static readonly ttl = Symbol("resource.ttl");
     /** Internal viewCache slot. */
     public static readonly viewCache = Symbol("resource.viewCache");
+    /** Internal writeEntry slot. */
+    public static readonly writeEntry = Symbol("resource.writeEntry");
 }

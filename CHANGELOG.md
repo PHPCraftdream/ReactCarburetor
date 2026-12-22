@@ -92,6 +92,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - When recovering from a failed request or subscription fails too, the second failure reaches `setFailureHandler` and
   is printed in development instead of disappearing.
 - `no-props-in-computed` sees the component's `this` handed over by `Reflect.apply(fn, this, args)`.
+- A frozen state installed with `ResourceCache.setData` while a request runs takes its answer, failure or
+  abort. Before, the write threw a `TypeError` and the entry kept reading as loading. A deeply frozen state also
+  takes later loads, invalidations and removals.
 
 ## [0.4.0] - 2026-12-07
 

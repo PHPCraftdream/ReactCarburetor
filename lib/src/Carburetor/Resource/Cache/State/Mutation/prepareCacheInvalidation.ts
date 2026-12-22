@@ -5,6 +5,7 @@ import {entryCopies} from './entryCopies';
 const needsOwnership = <T>(data: IResourceCacheData<T>, key: string): boolean => {
     const entry = data.entries[key];
     if (!entry || (entry.invalidated === true && entry.failed === false)) return false;
+    if (entryCopies.isRootLocked(data)) return true;
     const slot = Object.getOwnPropertyDescriptor(data.entries, key);
     if (slot?.writable === false && slot.configurable === false) return true;
     return (entry.invalidated !== true && Object.getOwnPropertyDescriptor(entry, 'invalidated')?.writable === false)
@@ -40,6 +41,7 @@ export const prepareCacheInvalidation = <T>(
         if (entry) targets.add(entry);
     }
     const prepared = cloneOwnedGraph(data, undefined, (source, field, descriptor) => {
+        entryCopies.openRootSlot(data, source, field, descriptor);
         if (source === entries && typeof field === 'string' && keys.has(field) &&
             descriptor.writable === false && descriptor.configurable === false) {
             descriptor.writable = true;
