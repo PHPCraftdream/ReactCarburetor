@@ -122,6 +122,68 @@ describe('ResourceCache.setAnswer', () => {
         expect(cache.getEntry('a').data).toEqual(bob);
     });
 
+    test('a function builds the answer from the current one', () => {
+        const {cache} = makeCache();
+        const seen: unknown[] = [];
+
+        cache.setAnswer(['a'], previous => {
+            seen.push(previous);
+
+            return ann;
+        });
+        cache.invalidate('a');
+        cache.setAnswer(['a'], previous => {
+            seen.push(previous);
+
+            return previous && {...previous, name: 'Anna'};
+        });
+
+        expect(seen).toEqual([undefined, ann]);
+        expect(cache.getEntry('a')).toMatchObject({data: {id: 'a', name: 'Anna'}, isSuccess: true, stale: false});
+    });
+
+    test('a function that returns undefined leaves the entry and its request alone', async () => {
+        const {cache, pending} = makeCache();
+        let publications = 0;
+
+        cache.setAnswer(['a'], () => undefined);
+        expect(Object.keys(cache.getData().entries)).toHaveLength(0);
+
+        const loading = cache.load('a');
+        cache.subscribe(() => { publications++; });
+        cache.setAnswer(['a'], previous => previous && {...previous, name: 'Anna'});
+
+        expect(publications).toEqual(0);
+        expect(pending[0].signal.aborted).toBe(false);
+        pending[0].resolve(ann);
+        await loading;
+        expect(cache.getEntry('a').data).toEqual(ann);
+    });
+
+    test('a function replaces one row of a list', () => {
+        const cache = new ResourceCache<IUser[], [string]>(() => new Promise<IUser[]>(() => undefined));
+
+        cache.setAnswer(['all'], [ann, {id: 'b', name: 'Ben'}]);
+        cache.setAnswer(['all'], list => list?.map(user => user.id === 'b' ? {...user, name: 'Bill'} : user));
+
+        expect(cache.getEntry('all').data?.map(user => user.name)).toEqual(['Ann', 'Bill']);
+    });
+
+    test('a function that throws or disposes the cache stores nothing', () => {
+        const {cache} = makeCache();
+
+        cache.setAnswer(['a'], ann);
+        expect(() => cache.setAnswer(['a'], () => { throw new Error('no answer'); })).toThrow('no answer');
+        expect(cache.getEntry('a').data).toEqual(ann);
+
+        expect(() => cache.setAnswer(['a'], () => {
+            cache.dispose();
+
+            return bob;
+        })).toThrow('store has been disposed');
+        expect(cache.getEntry('a').data).toEqual(ann);
+    });
+
     test('counts towards maxEntries', () => {
         const {cache} = makeCache({maxEntries: 2});
 

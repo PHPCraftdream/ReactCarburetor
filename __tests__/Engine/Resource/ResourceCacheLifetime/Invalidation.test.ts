@@ -135,3 +135,116 @@ describe('ResourceCache invalidation', () => {
         expect(cache.getEntry('a').data).toEqual('Ann');
     });
 });
+
+describe('ResourceCache.invalidateWhere', () => {
+    const never = (): Promise<string> => new Promise<string>(() => undefined);
+
+    test('picks entries by their arguments, in one publication', () => {
+        const cache = new ResourceCache<string, [string, number]>(never, {ttl: 60_000});
+        let publications = 0;
+
+        cache.setAnswer(['list', 1], 'first');
+        cache.setAnswer(['list', 2], 'second');
+        cache.setAnswer(['user', 1], 'ann');
+        cache.subscribe(() => { publications++; });
+
+        cache.invalidateWhere(key => Array.isArray(key) && key[0] === 'list');
+
+        expect(cache.getEntry('list', 1)).toMatchObject({stale: true, invalidated: true, data: 'first'});
+        expect(cache.getEntry('list', 2).stale).toBe(true);
+        expect(cache.getEntry('user', 1).stale).toBe(false);
+        expect(publications).toEqual(1);
+    });
+
+    test('gives the key back as it was before escaping', () => {
+        const keys: unknown[] = [];
+        const collect = (key: unknown): boolean => {
+            keys.push(key);
+
+            return false;
+        };
+        const single = new ResourceCache<string, [string | {id: string}]>(never);
+        const none = new ResourceCache<string>(never);
+        const custom = new ResourceCache<string, [string, number]>(never, {
+            key: (kind: string, page: number) => page === 0 ? page : `${kind}/~${page}.0`,
+        });
+
+        single.setAnswer(['a.b~1'], 'x');
+        single.setAnswer([{id: 'c'}], 'x');
+        none.setAnswer([], 'x');
+        custom.setAnswer(['list', 2], 'x');
+        custom.setAnswer(['list', 0], 'x');
+        single.invalidateWhere(collect);
+        none.invalidateWhere(collect);
+        custom.invalidateWhere(collect);
+
+        expect(new Set(keys)).toEqual(new Set(['a.b~1', {id: 'c'}, null, 'list/~2.0', 0]));
+    });
+
+    test('picks entries by what they hold, and re-arms a failed one', async () => {
+        const cache = new ResourceCache<string, [string]>(id => id === 'broken'
+            ? Promise.reject(new Error('offline')) : Promise.resolve(`value-${id}`), {ttl: 60_000});
+
+        await Promise.all(['a', 'b', 'broken'].map(id => cache.load(id)));
+        expect(cache.getEntry('broken').isError).toBe(true);
+
+        cache.invalidateWhere((_key, entry) => entry.failed || entry.data === 'value-b');
+
+        expect(cache.getEntry('a').stale).toBe(false);
+        expect(cache.getEntry('b').stale).toBe(true);
+        expect(cache.getData().entries['"broken"']).toMatchObject({failed: false, invalidated: true});
+    });
+
+    test('publishes nothing when no entry matches or the condition throws', () => {
+        const cache = new ResourceCache<string, [string]>(never, {ttl: 60_000});
+        let publications = 0;
+
+        cache.setAnswer(['a'], 'x');
+        cache.setAnswer(['b'], 'y');
+        cache.subscribe(() => { publications++; });
+
+        cache.invalidateWhere(() => false);
+        expect(() => cache.invalidateWhere(key => {
+            if (key === 'b') throw new Error('bad condition');
+
+            return true;
+        })).toThrow('bad condition');
+
+        expect(publications).toEqual(0);
+        expect(cache.getEntry('a').stale).toBe(false);
+    });
+
+    test('an entry the condition removes is left out', () => {
+        const cache = new ResourceCache<string, [string]>(never, {ttl: 60_000});
+
+        cache.setAnswer(['a'], 'x');
+        cache.setAnswer(['b'], 'y');
+        cache.invalidateWhere(key => {
+            if (key === 'b') cache.forget('a');
+
+            return true;
+        });
+
+        expect(Object.keys(cache.getData().entries)).toEqual(['"b"']);
+        expect(cache.getEntry('b').stale).toBe(true);
+    });
+
+    test('works on entries a snapshot brought, and on a hand-made key', () => {
+        const source = new ResourceCache<string, [string, number]>(never, {ttl: 60_000});
+        const target = new ResourceCache<string, [string, number]>(never, {ttl: 60_000});
+
+        source.setAnswer(['list', 1], 'first');
+        const {entries} = source.snapshot();
+        target.setData({entries: {...entries, plain: {...Object.values(entries)[0]}}});
+
+        const keys: unknown[] = [];
+        target.invalidateWhere(key => {
+            keys.push(key);
+
+            return key === 'plain' || (Array.isArray(key) && key[0] === 'list');
+        });
+
+        expect(keys).toEqual([['list', 1], 'plain']);
+        expect(Object.values(target.getData().entries).map(entry => entry.invalidated)).toEqual([true, true]);
+    });
+});

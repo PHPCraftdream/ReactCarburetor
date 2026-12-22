@@ -291,7 +291,7 @@ export const quoteSnapshot = (symbol: string): IResourceCacheData<Quote>['entrie
 
 After a mutation, mark the affected entries stale so the next render refetches them while
 the old data stays on screen. `invalidate(args)` targets one entry, `invalidateAll()` all
-of them.
+of them, and `invalidateWhere((key, entry) => boolean)` the ones a condition picks.
 
 <!-- example:file examples/api/resources/resource-cache/invalidate.tsx#invalidate -->
 ```tsx

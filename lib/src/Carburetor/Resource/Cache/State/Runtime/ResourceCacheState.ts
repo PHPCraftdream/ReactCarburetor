@@ -12,7 +12,7 @@ import {
     TResourceArgs,
     TResourceLoader,
 } from "../../../../Models/Resource";
-import {TSubscriber} from "../../../../Models/Base";
+import {TReadonly, TSubscriber} from "../../../../Models/Base";
 import {ISubscribeOptions} from "../../../../Models/Store";
 import {IStateInstallation, IStateRestoreClaim, STATE_PUBLIC_REPLACEMENT} from "../../../../Models/Paths";
 import {Carburetor} from "../../../../Store/Carburetor";
@@ -23,6 +23,7 @@ import {buildCacheRestore} from "../buildCacheRestore";
 import {removeCacheEntries} from "../Mutation/removeCacheEntries";
 import {prepareCacheInvalidation} from "../Mutation/prepareCacheInvalidation";
 import {applyCacheInvalidation} from "../Mutation/applyCacheInvalidation";
+import {selectCacheKeys} from "../Mutation/selectCacheKeys";
 import {EvictionLedger} from "../../EvictionLedger";
 import {DEFAULT_MAX_ENTRIES, DEFAULT_TTL, ICacheRequest, ICacheRuntime} from "./Models";
 import {trimCacheRuntime} from "./Registry";
@@ -319,7 +320,28 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
 
     /** Preflight then mark every entry stale in one operation. */
     public invalidateAll(): void {
-        const keys = Object.keys(this.data.entries);
+        this[R.invalidateKeys](Object.keys(this.data.entries));
+    }
+
+    /** Mark the entries a condition picks stale in one operation, as `invalidate` does for one.
+     *
+     * The key is the value the entry is stored under: what the `key` option returned, or by default
+     * the loader's only argument, the array of its arguments, or `null` when it takes none.
+     *
+     * @param match - whether to invalidate the entry; asked about every entry before any changes.
+     */
+    public invalidateWhere(match: (key: unknown, entry: TReadonly<IResourceEntry<T>>) => boolean): void {
+        const keys = selectCacheKeys(this.data, match);
+
+        // The condition is the caller's code and may have removed what it picked.
+        this[R.invalidateKeys](keys.filter(key => this.data.entries[key] !== undefined));
+    }
+
+    /** Preflight then mark the given entries stale in one publication.
+     *
+     * @param keys - encoded keys of existing entries.
+     */
+    private [R.invalidateKeys](keys: readonly string[]): void {
         if (keys.length === 0) return;
         const prepared = prepareCacheInvalidation(this.data, keys);
         for (const key of keys) {

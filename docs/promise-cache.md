@@ -105,9 +105,11 @@ explicit re-arm; aborting a retry does not cause an automatic failure loop.
 | `load(...args)` | Resolves from the cache when fresh, otherwise fetches. Concurrent identical calls share one request. |
 | `refresh(...args)` | Always fetches, ignoring freshness. Replaces the entry on success, keeps it on failure. An in-flight request for the key is restarted; the earlier handle promise settles with the new request's outcome. |
 | `setAnswer(args, data)` | Installs an answer the caller already has, such as what a save returned: a fresh Success whose age starts now, with any earlier failure or invalidation over. `args` is an array, as in `useResourceValue`. A request in flight for the key is older than this answer, so it is cancelled, its late result is ignored and its awaiters resolve. |
+| `setAnswer(args, previous => next)` | The same, with the answer built from the current one (`undefined` when there is none), such as a list with one row replaced. Returning `undefined` leaves the entry and its request alone. |
 | `clear()` | Cancels every in-flight request and removes every entry in one publication (replaces `forgetAll`), including a request whose entry a public replacement removed. |
 | `invalidate(args)` | Marks one entry stale without touching its data. Never refetches: entries being read refetch on their next read, and `refresh` fetches one now. Also clears `failed`, re-arming an entry whose last attempt failed. |
 | `invalidateAll()` | Marks every entry stale and re-arms any failed entry, the usual move after a write the server accepted. Never refetches. |
+| `invalidateWhere((key, entry) => boolean)` | Marks the matching entries stale in one publication, such as every page of one list. `key` is the value the entry is stored under: what the `key` option returned, or by default the only argument, the array of arguments, or `null` for none. The arguments themselves are not kept. |
 | `forget(args)` | Removes one entry, cancelling its request first so a late answer cannot resurrect it. |
 | `forgetAll()` | Removed; use `clear()`. |
 | `suspend(args)` | Reads for Suspense: a miss or re-armed Error throws its request; a non-invalidated Error throws its failure. Stale Success revalidates with deferred publication and returns the old value. |

@@ -269,7 +269,11 @@ Three decisions are worth knowing because they differ from the hooks libraries:
   the next render. A cache of two hundred entries should not fire two hundred requests because one
   mutation succeeded.
 - **A saved value needs no refetch.** `setAnswer([id], saved)` installs what the server returned as a fresh
-  answer, and cancels an older load of that entry still in flight.
+  answer, and cancels an older load of that entry still in flight. Given a function, it builds the answer from
+  the current one: `setAnswer(['all'], list => list?.map(replaceSaved))`. `undefined` changes nothing.
+- **A group of entries is invalidated by a condition.** For a loader of `(kind, page)`,
+  `invalidateWhere(key => Array.isArray(key) && key[0] === 'list')` marks every page of the list stale. With the
+  `key` option, `key` is what that option returned.
 
 A failed entry is not retried automatically — that would loop. Call `refresh(args)` to try again,
 or `invalidate(args)` / `invalidateAll()` to re-arm mounted readers; their retry starts after

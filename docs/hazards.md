@@ -1015,8 +1015,8 @@ await api.renameUser(id, name);
 reading it keeps showing what the server no longer says — until the lifetime runs out, which may be
 half a minute or never.
 
-**Right.** `userCache.invalidate(id)` after the server accepted the write, or `invalidateAll()` when the
-change is broad.
+**Right.** `userCache.invalidate(id)` after the server accepted the write, or `invalidateWhere()` /
+`invalidateAll()` when the change is broad.
 
 **Rule** `require-invalidate-after-mutation` — **off by default**, not implemented yet. Any rule here
 must guess which calls are mutations, so it would need a configured list of loader names and would be

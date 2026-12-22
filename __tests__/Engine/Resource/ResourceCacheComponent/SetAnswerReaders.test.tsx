@@ -42,6 +42,28 @@ describe('components reading an entry set by setAnswer', () => {
         unmount();
     });
 
+    test('invalidateWhere makes only the matching reader on screen fetch again', async () => {
+        const {cache, pending} = makeCache();
+
+        class Name extends AntiHookComponent<{id: string}> {
+            render() {
+                return <span>{this.useResource(cache, this.props.id).data?.name}</span>;
+            }
+        }
+
+        cache.setAnswer(['a'], {name: 'Ann'});
+        cache.setAnswer(['b'], {name: 'Ben'});
+        const {container, unmount} = render(<><Name id="a"/><Name id="b"/></>);
+
+        expect(pending).toHaveLength(0);
+        await act(async () => { cache.invalidateWhere(key => key === 'b'); });
+
+        expect(pending).toHaveLength(1);
+        await act(async () => { pending[0].resolve({name: 'Bill'}); });
+        expect(container.textContent).toEqual('AnnBill');
+        unmount();
+    });
+
     test('a suspended reader wakes although the loader never answers', async () => {
         const {cache, pending} = makeCache();
 

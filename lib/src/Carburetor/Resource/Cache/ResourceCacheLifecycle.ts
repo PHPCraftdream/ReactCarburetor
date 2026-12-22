@@ -1,6 +1,7 @@
 import {R} from "../../Store/Diagnostics/Internal/ResourceSymbols";
 import {storeLifecycle} from "../../Store/Diagnostics/Internal/StoreLifecycle";
 import {EResourceStatus} from "../../Models/Enums/EResourceStatus";
+import {TReadonly} from "../../Models/Base";
 import {
     IResourceCacheData,
     IResourceCacheOptions,
@@ -90,14 +91,26 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
      * is over. A request in flight for the key was started before this answer, so it is cancelled,
      * its late result is ignored, and its awaiters resolve.
      *
+     * Given a function, the answer is what it returns for the current one, `undefined` when the
+     * entry has none. Returning `undefined` leaves the entry and its request alone.
+     *
      * @param args - loader arguments identifying the entry, as an array.
-     * @param data - the answer, stored as is.
+     * @param answer - the answer, stored as is, or a function building it from the current answer.
      */
-    public setAnswer(args: TArgs, data: T): void {
+    public setAnswer(
+        args: TArgs, answer: T | ((previous: TReadonly<T> | undefined) => T | TReadonly<T> | undefined)
+    ): void {
         if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
         const key = this[R.keyOf](args);
+        let data = answer as T;
+        if (typeof answer === 'function') {
+            const build = answer as (previous: T | undefined) => T | undefined;
+            const built = build(this.data.entries[key]?.data);
+            if (built === undefined) return;
+            data = built;
+        }
         this[R.touch](key);
-        // The key function is the caller's code and may dispose the cache.
+        // The key function and the answer's are the caller's code and may dispose the cache.
         if (storeLifecycle.isDisposed(this)) throw new Error('Carburetor: store has been disposed');
 
         const entry = this.data.entries[key];

@@ -30,6 +30,8 @@ export class R {
     public static readonly hasRequest = Symbol("resource.hasRequest");
     /** Internal installState slot. */
     public static readonly installState = Symbol("resource.installState");
+    /** Internal invalidateKeys slot. */
+    public static readonly invalidateKeys = Symbol("resource.invalidateKeys");
     /** Internal isFresh slot. */
     public static readonly isFresh = Symbol("resource.isFresh");
     /** Internal isCurrent slot. */
