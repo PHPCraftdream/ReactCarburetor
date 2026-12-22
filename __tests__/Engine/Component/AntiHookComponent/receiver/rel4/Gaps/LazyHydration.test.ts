@@ -20,13 +20,13 @@ class ProbedScope extends CarburetorScope {
     }
 }
 
-const first = carburetorToken('first', () => new Counted({value: 0}));
-const second = carburetorToken('second', () => new Counted({value: 0}));
+const first = carburetorToken(() => new Counted({value: 0}), 'lazy-hydration/first');
+const second = carburetorToken(() => new Counted({value: 0}), 'lazy-hydration/second');
 
 describe('a token-less hydrate() over an instance whose restore creates another', () => {
     test.each([
-        ['first, then second', {first: {value: 1}, second: {value: 2}}],
-        ['second, then first', {second: {value: 2}, first: {value: 1}}],
+        ['first, then second', {[first.id]: {value: 1}, [second.id]: {value: 2}}],
+        ['second, then first', {[second.id]: {value: 2}, [first.id]: {value: 1}}],
     ])('restores it once: %s', (_order, payload) => {
         const scope = new ProbedScope();
         const outer = scope.get(first);
@@ -50,21 +50,21 @@ describe('the pending payload of a lazy hydration', () => {
     test('is let go once restored, and kept while the restore fails', () => {
         const scope = new ProbedScope();
         let failures = 1;
-        const flaky = carburetorToken('flaky', () => {
+        const flaky = carburetorToken(() => {
             const store = new Counted({value: 0});
             store.onRestore = () => {
                 if (failures-- > 0) throw new Error('restore failed');
             };
 
             return store;
-        });
+        }, 'lazy-hydration/flaky');
 
-        scope.hydrate({first: {value: 1}, flaky: {value: 3}});
+        scope.hydrate({[first.id]: {value: 1}, [flaky.id]: {value: 3}});
         expect(scope.get(first).getData().value).toBe(1);
-        expect(scope.pending()).toEqual(['flaky']);
+        expect(scope.pending()).toEqual([flaky.id]);
 
         expect(() => scope.get(flaky)).toThrow('restore failed');
-        expect(scope.pending()).toEqual(['flaky']);
+        expect(scope.pending()).toEqual([flaky.id]);
         expect(scope.get(flaky).getData().value).toBe(3);
         expect(scope.pending()).toEqual([]);
     });
@@ -72,7 +72,7 @@ describe('the pending payload of a lazy hydration', () => {
     test('does not outlive the scope', () => {
         const scope = new ProbedScope();
 
-        scope.hydrate({first: {value: 1}});
+        scope.hydrate({[first.id]: {value: 1}});
         scope.dispose();
 
         expect(scope.pending()).toEqual([]);
