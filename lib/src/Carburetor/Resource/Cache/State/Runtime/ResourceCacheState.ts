@@ -20,6 +20,7 @@ import {storeLifecycle} from "../../../../Store/Diagnostics/Internal/StoreLifecy
 import {joinPath} from "../../../../Store/Paths/joinPath";
 import {applyResourceStatus} from "../../../Status/applyResourceStatus";
 import {buildCacheRestore} from "../buildCacheRestore";
+import {entryCopies} from "../Mutation/entryCopies";
 import {removeCacheEntries} from "../Mutation/removeCacheEntries";
 import {prepareCacheInvalidation} from "../Mutation/prepareCacheInvalidation";
 import {applyCacheInvalidation} from "../Mutation/applyCacheInvalidation";
@@ -529,12 +530,16 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
         const runtime = this[R.runtimeFor](key);
         const request = runtime?.request;
         if (!runtime || !request) return;
-        const state = this.data;
-        const originalEntry = state.entries[key];
+        const originalEntry = this.data.entries[key];
         runtime.request = undefined;
         request.controller.abort();
-        if (this.data !== state || this.data.entries[key] !== originalEntry ||
-            this[R.runtimeFor](key) !== runtime || runtime.generation !== request.generation ||
+        // A listener may have published a copy of the graph, as a write to a locked neighbour does: the entry
+        // is then the same answer in a new object, and it still claims the cancelled request.
+        const kept = (): boolean => {
+            const now = this.data.entries[key];
+            return originalEntry ? entryCopies.holdSame(now, originalEntry) : now === undefined;
+        };
+        if (!kept() || this[R.runtimeFor](key) !== runtime || runtime.generation !== request.generation ||
             this[R.hasRequest](key)) return;
 
         const entry = this.data.entries[key];
@@ -554,7 +559,7 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
                 this.emitUpdate();
             }
         } finally {
-            if (originalEntry && this.data === state && this.data.entries[key] === originalEntry &&
+            if (originalEntry && kept() &&
                 this[R.runtimeFor](key) === runtime && runtime.generation === request.generation &&
                 this[R.isRetentionFree](key)) {
                 this[R.eviction].release();

@@ -1,3 +1,4 @@
+import {rstest} from '@rstest/core';
 import {EResourceStatus} from "@/Carburetor/Models/Enums/EResourceStatus";
 import {TestCache} from '../ResourceCache/Helpers/TestCache';
 import {persist} from "@/Carburetor/Tooling/persist";
@@ -110,6 +111,59 @@ describe('ResourceCache abortAll', () => {
         expect(cache.getEntry('a').status).toBe(EResourceStatus.Idle);
         expect(cache.getEntry('c').status).toBe(EResourceStatus.Pending);
         cache.unsubscribe(id);
+    });
+});
+
+// The write to a locked neighbour publishes a copy of the graph, with the cancelled entry copied into it.
+describe.each(['abort', 'abortAll'])('ResourceCache %s over a listener that writes a locked neighbour', method => {
+    const cancel = (cache: TestCache<string, string>): void => {
+        if (method === 'abort') cache.abort('a');
+        else cache.abortAll();
+    };
+
+    /** A cache with a locked answer for `b`, which the listener of `a`'s request then replaces. */
+    const withLockedNeighbour = () => {
+        const loader = makeLoader();
+        const cache = new TestCache<string, string>(loader.load, {ttl: Infinity});
+
+        cache.setAnswer(['b'], 'old');
+
+        return {cache, loader};
+    };
+    const lockNeighbour = (cache: TestCache<string, string>): void => {
+        const {entries} = cache.snapshot();
+
+        Object.freeze(entries['"b"']);
+        cache.setData({entries});
+    };
+
+    test('leaves a first load idle', () => {
+        const {cache, loader} = withLockedNeighbour();
+
+        void cache.load('a');
+        lockNeighbour(cache);
+        loader.pending[0].signal.addEventListener('abort', () => cache.setAnswer(['b'], 'fresh'));
+        cancel(cache);
+
+        expect(cache.getEntry('b').data).toBe('fresh');
+        expect(cache.getEntry('a')).toMatchObject({status: EResourceStatus.Idle, refreshing: false});
+    });
+
+    test('ends a background refresh', async () => {
+        const {cache, loader} = withLockedNeighbour();
+        const first = cache.load('a');
+
+        loader.pending[0].resolve('answer');
+        await first;
+        void cache.refresh('a');
+        lockNeighbour(cache);
+        loader.pending[1].signal.addEventListener('abort', () => cache.setAnswer(['b'], 'fresh'));
+        cancel(cache);
+
+        expect(cache.getEntry('b').data).toBe('fresh');
+        expect(cache.getEntry('a')).toMatchObject({
+            status: EResourceStatus.Success, data: 'answer', refreshing: false,
+        });
     });
 });
 
@@ -252,9 +306,19 @@ describe('ResourceCache handle of a request replaced by a refresh that fails', (
             installed = true;
         });
 
-        expect(() => cache.refresh('a')).toThrow(/cannot snapshot accessor/);
+        const complaints: string[] = [];
+        const silenced = rstest.spyOn(console, 'error').mockImplementation((message: unknown) => {
+            complaints.push(String(message));
+        });
+        try {
+            expect(() => cache.refresh('a')).toThrow(/cannot snapshot accessor/);
+        } finally {
+            silenced.mockRestore();
+        }
         // An abort listener's own error is not rethrown to the caller: check that it ran to the end.
         expect(installed).toBe(true);
+        // The locked entry cannot be written back to idle either; that second failure is reported apart.
+        expect(complaints).toEqual([expect.stringContaining('recovering from a failure failed too')]);
         await expect(first).rejects.toThrow(/cannot snapshot accessor/);
     });
 });

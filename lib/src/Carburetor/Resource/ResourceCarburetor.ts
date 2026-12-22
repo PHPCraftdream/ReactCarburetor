@@ -1,6 +1,7 @@
 import {R} from "../Store/Diagnostics/Internal/ResourceSymbols";
 import {S} from "../Store/Diagnostics/Internal/StoreIdentity";
 import {storeLifecycle} from "../Store/Diagnostics/Internal/StoreLifecycle";
+import {reportRecoveryFailure} from "../Store/Diagnostics/Failures/reportRecoveryFailure";
 import {EResourceStatus} from "../Models/Enums/EResourceStatus";
 import {
     IResourceData, IResourceSnapshot, TResourceArgs, TResourceKey, TResourceLoader,
@@ -345,10 +346,7 @@ export class ResourceCarburetor<T, TArgs extends TResourceArgs = []> extends Car
         const operationVersion = ++this[R.operationVersion];
         this[R.cancelInFlight]();
         if (storeLifecycle.isDisposed(this)) {
-            if (superseded) {
-                void superseded.promise.catch(noop);
-                superseded.resolve(Promise.resolve());
-            }
+            if (superseded) this[R.adopt](superseded, Promise.resolve());
             throw new Error('Carburetor: store has been disposed');
         }
         const replacement = this[R.runtime]?.request;
@@ -403,11 +401,12 @@ export class ResourceCarburetor<T, TArgs extends TResourceArgs = []> extends Car
                 }
                 if (this[R.operationVersion] === operationVersion) {
                     try {
-                        if (nextState && this.data === nextState) {
+                        // The former root goes back as it was, unless it claims the cancelled request's Pending.
+                        if (this.data === nextState && previousStatus !== EResourceStatus.Pending) {
                             this[S.commitState](previousState, {
                                 origin: 'operational', owner: request, representation: 'owned-operational',
                             });
-                        } else if (this.data === previousState) {
+                        } else if (this.data === previousState || this.data === nextState) {
                             try {
                                 const draft = this.draft;
                                 applyResourceStatus(draft, previousStatus === EResourceStatus.Pending
@@ -417,8 +416,8 @@ export class ResourceCarburetor<T, TArgs extends TResourceArgs = []> extends Car
                                 this.emitUpdate();
                             }
                         }
-                    } catch {
-                        // Preserve the original failure after best-effort visible-state recovery.
+                    } catch (recovery: unknown) {
+                        reportRecoveryFailure(recovery, 'settlement'); // The publication failure stays.
                     }
                 }
             }

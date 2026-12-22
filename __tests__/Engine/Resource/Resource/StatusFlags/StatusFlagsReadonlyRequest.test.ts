@@ -80,3 +80,39 @@ describe('settlement handles a readonly public replacement', () => {
         expect(resource.getData().error).toBe('boom');
     });
 });
+
+/** A resource whose next install of a state fails after the state is in place. */
+class RefusingResource extends ResourceCarburetor<string, []> {
+    public refuses: boolean = false;
+
+    protected didSetData(): void {
+        super.didSetData();
+
+        if (!this.refuses) return;
+        this.refuses = false;
+        throw new Error('publication refused');
+    }
+}
+
+describe('a refused restart over a readonly pending state', () => {
+    test('leaves the slot idle and loadable again', async () => {
+        let calls = 0;
+        const resource = new RefusingResource(() => {
+            calls++;
+
+            return new Promise<string>(() => undefined);
+        });
+        const first = resource.load();
+
+        resource.setData(freezeSnapshot(resource.getData()));
+        resource.refuses = true;
+
+        await expect(resource.refresh()).rejects.toThrow('publication refused');
+        await expect(first).rejects.toThrow('publication refused');
+        expect(resource.getData()).toMatchObject({status: EResourceStatus.Idle, isIdle: true, isPending: false});
+
+        void resource.load();
+        expect(calls).toBe(2);
+        expect(resource.getData().status).toBe(EResourceStatus.Pending);
+    });
+});

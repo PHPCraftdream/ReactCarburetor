@@ -12,6 +12,8 @@ import {
 import {describeError} from "../Status/describeError";
 import {dropEventArgs} from "../Slot/dropEventArgs";
 import {createCacheSupersededError} from "../Slot/createCacheSupersededError";
+import {isCacheSupersededError} from "./Reader/isCacheSupersededError";
+import {reportRecoveryFailure} from "../../Store/Diagnostics/Failures/reportRecoveryFailure";
 import {getInitialCacheEntry} from "./State/getInitialCacheEntry";
 import {prepareCacheRequest} from "./State/prepareCacheRequest";
 import {entryCopies} from "./State/Mutation/entryCopies";
@@ -268,8 +270,9 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
                 rejectRequest(error);
                 try {
                     this[R.abortKey](key);
-                } catch {
-                    // A state that cannot be copied may not be writable either; keep the preparation failure.
+                } catch (recovery: unknown) {
+                    // A state that cannot be copied may not be writable either; the preparation failure stays.
+                    reportRecoveryFailure(recovery, 'settlement');
                 }
                 throw error;
             }
@@ -305,8 +308,9 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
                                 this.emitUpdate();
                             }
                         }
-                    } catch {
-                        // Keep the publication failure as the request's rejection.
+                    } catch (recovery: unknown) {
+                        // The publication failure stays the request's rejection.
+                        reportRecoveryFailure(recovery, 'settlement');
                     }
                 }
                 this[R.runtimeRecords] = trimCacheRuntime(this[R.runtimeRecords], key, runtime);
@@ -317,7 +321,6 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
         }
 
         if (!this[R.isCurrent](key, request)) {
-            if (superseded) this[R.adopt](superseded, promise);
             rejectRequest(createCacheSupersededError(this, promise));
             return promise;
         }
@@ -342,7 +345,13 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
      */
     public [R.adopt](old: ICacheRequest, successor: Promise<void>): void {
         void old.promise.catch(noop);
-        old.resolve(successor);
+        old.resolve(successor.catch((error: unknown) => {
+            // A cancellation names the request it cancelled, and the automatic readers check that it is theirs:
+            // for the awaiters of the replaced request it has to name the replaced one.
+            throw isCacheSupersededError(error, this, successor)
+                ? createCacheSupersededError(this, old.promise)
+                : error;
+        }));
     }
 
     /** Publish a joinable request with capabilities for eventual settlement.
