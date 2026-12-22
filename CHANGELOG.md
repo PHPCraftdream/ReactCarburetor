@@ -105,6 +105,28 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `useResourceValue` asks nothing more of a source that released or moved the reader from inside `resolve`, lets go
   of everything when `unsubscribe` throws, and keeps the error of a refused subscription when the rollback fails.
 - `no-props-in-computed` no longer takes a local or imported `Array` or `Reflect` for the global one.
+- A test clock that throws while an answer is stamped fails the request in `ResourceCache` and `ResourceCarburetor`.
+  Before, the entry kept reading as loading and `load()` handed out the rejected promise again. An answer of a
+  superseded request no longer reads the clock.
+- `ResourceCarburetor.clear()` run by a subscriber of an answer settled into a locked state stays cleared: the answer
+  was remembered again afterwards and the next `load` served it without calling the loader.
+- `ResourceCache.clear()` whose publication throws still lets go of the requests it cancelled.
+- A `useResourceValue` reader released by the source's own `resolve`, selector or `subscribe` during a commit or an
+  update is not attached again and keeps no registration.
+- `persist()` whose subscription is refused leaves no registration behind and writes nothing afterwards; when one
+  refuses to end, the disposer still ends the others and writes the last value.
+- A computed whose source throws from `unsubscribe` releases its other sources too. A source it stops reading during
+  an evaluation is reported instead of failing the evaluation.
+- A clock that disposes its store while being attached no longer revives it, and a timer scheduled during disposal
+  is cancelled.
+- An `AntiHookComponent` whose source throws from `unsubscribe` still releases its other subscriptions. A refused new
+  subscription restores the previous one and leaves nothing behind that the source registered before throwing.
+- `useEffect` and `useEvent` called from a cleanup while the component unmounts register nothing, and are reported:
+  nothing would ever release what they set up.
+- A cleanup that throws `undefined` reaches `setFailureHandler` as `undefined`, not as an `Error` made for it.
+- A token-less `hydrate()` restores an instance once when another instance's restore creates it; before, the result
+  depended on the order of the payload's keys. A payload is let go once restored, and on `dispose()`.
+- An `undo` or `redo` whose rollback check fails keeps the replay's error and returns the entry to where it was.
 
 ## [0.4.0] - 2026-12-07
 
