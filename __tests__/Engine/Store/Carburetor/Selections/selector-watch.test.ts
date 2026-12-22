@@ -118,6 +118,32 @@ describe('watch(select, onChange)', () => {
         expect(calls).toEqual(1);
     });
 
+    test.each(['its own selector', 'an earlier subscriber'])(
+        'a watch stopped by %s during a publication is not filed again',
+        stopper => {
+            const store = new Carburetor({useSecond: false, first: 1, second: 2});
+            const seen: number[] = [];
+            let runs = 0;
+            let stop: () => void = () => undefined;
+
+            if (stopper === 'an earlier subscriber') store.subscribe(() => { stop(); });
+            stop = store.watch(data => {
+                runs++;
+                if (!data.useSecond) return data.first;
+                stop();
+
+                return data.second;
+            }, next => { seen.push(next); });
+
+            store.update(draft => { draft.useSecond = true; });
+            const afterStop = runs;
+            store.update(draft => { draft.second = 3; });
+
+            expect(seen).toEqual([]);
+            expect(runs).toBe(afterStop);
+        }
+    );
+
     test('re-tracks reads when the selector\'s own branch moves', () => {
         const data = getTestData();
 

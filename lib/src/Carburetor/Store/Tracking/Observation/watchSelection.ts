@@ -129,7 +129,15 @@ const startWatch = <T, R>(
     let installed: TCompletedReads = transferCompletedReads(initialReads, id).reads as unknown as TCompletedReads;
 
     const callback = (): void => {
+        // Stopped by another subscriber of the same publication.
+        if (stopped) return;
         const fresh = runSelector(source, select, ledger, installed, views);
+        // Stopped by the selector itself: filing a new read set would bring the subscription back.
+        if (stopped) {
+            ledger.abandon();
+
+            return;
+        }
         const nowVersion = versionOf?.call(source);
         // R36-01: the same live view as last time, so the write log names what changed.
         const viaLog = version !== undefined && fresh.value === liveSelection && copies !== undefined
