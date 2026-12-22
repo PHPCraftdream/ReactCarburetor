@@ -2,7 +2,7 @@
 
 ## Why classes instead of hooks?
 
-The core API is hook-free: components extend `AntiHookComponent` (or `ScopedAntiHookComponent`) and read state inside `render()` via `this.useCarburetor`, which records a per-path subscription for exactly the fields the component read. If your codebase is hooks-first, an opt-in entry point, `@react-carburetor/core/interop`, exposes hook readers with the same path precision: `useCarburetorValue`, `useComputedValue` and `useResourceValue`. See [hooks interop in the README](../README.md#hooks-interop).
+The core API is hook-free: components extend `AntiHookComponent` (or `ScopedAntiHookComponent`) and read state inside `render()` via `this.useCarburetor`, which records a per-path subscription for exactly the fields the component read. If your codebase is hooks-first, an opt-in entry point, `@react-carburetor/core/interop`, exposes hook readers with the same path precision: `useCarburetorValue`, `useComputedValue` and `useResourceValue`. See [hooks interop in the README](guide/integration.md#hooks-interop).
 
 ## Does it work with React 18 and 19?
 
@@ -10,7 +10,7 @@ Yes — `react` and `@types/react` are optional peer dependencies with the adver
 
 ## How does it fit RSC / Next.js?
 
-State lives outside the React tree, so the engine itself has no tree-shaped state to conflict with a server renderer. For per-request state, create a `CarburetorScope` per request, register stores with `carburetorToken`, and have components resolve them from `ScopedAntiHookComponent`; scope state can be dehydrated server-side and hydrated on the client. The `no-module-level-store` lint rule is off in the recommended preset (fine for client-only apps) and can be turned on for server-rendered codebases so module-level singletons are reported. See [promise-cache.md](promise-cache.md) for the server-rendering and hydration design notes, and [per-request stores in the README](../README.md#per-request-stores) for the scope/SSR plumbing.
+State lives outside the React tree, so the engine itself has no tree-shaped state to conflict with a server renderer. For per-request state, create a `CarburetorScope` per request, register stores with `carburetorToken`, and have components resolve them from `ScopedAntiHookComponent`; scope state can be dehydrated server-side and hydrated on the client. The `no-module-level-store` lint rule is off in the recommended preset (fine for client-only apps) and can be turned on for server-rendered codebases so module-level singletons are reported. See [promise-cache.md](promise-cache.md) for the server-rendering and hydration design notes, and [per-request stores in the README](guide/scopes.md#per-request-stores) for the scope/SSR plumbing.
 
 ## Why must a method be decorated with `@bind` to be passed as a callback?
 
@@ -22,11 +22,11 @@ Common causes: a write through `draft` without publishing (`update()` publishes;
 
 ## How do I test stores?
 
-Stores are plain classes: instantiate one, call its methods, and assert on its state — no renderer, no `act`, no mocked React. For writes that land asynchronously, `waitForUpdate` (exported from `@react-carburetor/core`) resolves on the next notification, with a default timeout of 1000 ms. For component-level testing, see [testing your code in the README](../README.md#testing-your-code) and [testing-tiers.md](testing-tiers.md).
+Stores are plain classes: instantiate one, call its methods, and assert on its state — no renderer, no `act`, no mocked React. For writes that land asynchronously, `waitForUpdate` (exported from `@react-carburetor/core`) resolves on the next notification, with a default timeout of 1000 ms. For component-level testing, see [testing your code in the README](guide/testing.md) and [testing-tiers.md](testing-tiers.md).
 
 ## Is state global?
 
-Only if you make it so. A store is an ordinary object you create — `new CounterCarburetor({value: 0})` at module level is a singleton by your choice, not a requirement. A `CarburetorScope` creates and resolves store instances per context (for example, per server request), and the `no-module-level-store` rule reports module-level singletons where they are inappropriate. See [per-request stores in the README](../README.md#per-request-stores).
+Only if you make it so. A store is an ordinary object you create — `new CounterCarburetor({value: 0})` at module level is a singleton by your choice, not a requirement. A `CarburetorScope` creates and resolves store instances per context (for example, per server request), and the `no-module-level-store` rule reports module-level singletons where they are inappropriate. See [per-request stores in the README](guide/scopes.md#per-request-stores).
 
 ## How is it different from Redux?
 
@@ -38,7 +38,7 @@ A class component reads a store inside `render()` with `this.useCarburetor(store
 
 ## How is it different from MobX?
 
-Tracking in React Carburetor is path-based: reads made through the tracked data during render record paths into a plain state tree, and writes invalidate the intersecting paths. There is no observable class, no decorator-based observable graph, and components are class components by default. Effects are declared on the component: override `useEffects` and declare each effect with `this.useEffect(name, callback, deps)`, where `deps` is compared element by element with `Object.is` — see [effects without hooks in the README](../README.md#effects-without-hooks).
+Tracking in React Carburetor is path-based: reads made through the tracked data during render record paths into a plain state tree, and writes invalidate the intersecting paths. There is no observable class, no decorator-based observable graph, and components are class components by default. Effects are declared on the component: override `useEffects` and declare each effect with `this.useEffect(name, callback, deps)`, where `deps` is compared element by element with `Object.is` — see [effects without hooks in the README](guide/components.md#effects-without-hooks).
 
 ## How do I configure lint rule scope?
 

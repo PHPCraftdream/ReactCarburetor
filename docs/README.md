@@ -1,10 +1,14 @@
 # Documentation
 
-Start with the [project README](../README.md) for installation status, concepts,
-examples, and the public API.
+Start with the [project README](../README.md) for installation and the core ideas.
 
 ## Using the project
 
+- [Guide](guide/stores.md) — the concepts one topic at a time: [stores](guide/stores.md),
+  [components](guide/components.md), [derived values](guide/derived.md), [resources](guide/resources.md),
+  [scopes](guide/scopes.md), [tooling](guide/tooling.md), [testing](guide/testing.md),
+  [hooks and other renderers](guide/integration.md), [linting](guide/linting.md),
+  [API overview](guide/api.md), [caveats](guide/caveats.md).
 - [Examples](examples/README.md) — a runnable example for every public export, grouped by area,
   with a guide to choosing an API.
 - [Adopting in an existing app](adopting.md) — moving an app over one store at a time.

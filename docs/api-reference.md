@@ -123,7 +123,7 @@ are not traversed. Native values retain normal JSON serialization limits. Schema
 Import `flush` and `createTestScope` from `@react-carburetor/core/testing`. `flush(target)` synchronously
 flushes pending work for a `Carburetor` or `CarburetorScope`. `createTestScope(overrides?)` creates
 an isolated scope, optionally installing token/value pairs; its returned scope has
-`[Symbol.dispose]()` for cleanup. See [Testing your code](../README.md#testing-your-code).
+`[Symbol.dispose]()` for cleanup. See [Testing your code](guide/testing.md).
 
 ## Interop
 
@@ -159,7 +159,7 @@ Event names and payloads are inferred from that map.
   `[store, name, handler]`. Import it from `@react-carburetor/core/interop`.
 
 Events do not participate in versions, history, persistence, DevTools, or dehydration. See
-[One-off events](../README.md#one-off-events), the
+[One-off events](guide/stores.md#one-off-events), the
 [class example](../examples/readme/Interop/OneOffEvents.tsx), and
 [hooks example](../examples/readme/Interop/HookOneOffEvents.tsx).
 

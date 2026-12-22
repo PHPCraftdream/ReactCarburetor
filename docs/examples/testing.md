@@ -50,7 +50,7 @@ export const attachTest = (): void => {
 ```
 
 For non-clock work, `flush` and `createTestScope` come from `@react-carburetor/core/testing`. The
-[store testing recipe](../../README.md#testing-your-code) combines the helpers with a meaningful watch
+[store testing recipe](../guide/testing.md) combines the helpers with a meaningful watch
 flush and a fake-clock test for throttled delivery and `after()` cleanup.
 
 <!-- example:file examples/readme/App/StoreTesting.ts#scope-test -->

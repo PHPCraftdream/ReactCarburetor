@@ -6,6 +6,7 @@ import {
     bind,
 } from '@react-carburetor/core';
 
+// #region userBadge
 interface User {
     id: string;
     name: string;
@@ -45,12 +46,12 @@ export class UserBadge extends AntiHookComponent<{id: string}> {
         );
     }
 }
+// #endregion userBadge
 
 class SuspendingUser extends AntiHookComponent<{id: string}> {
     public render() {
-        const {data} = this.useResource(users, this.props.id);
-        users.suspend(this.props.id);
-        return <span>{data?.name}</span>;
+        const user = this.suspendResource(users, this.props.id);
+        return <span>{user.name}</span>;
     }
 }
 

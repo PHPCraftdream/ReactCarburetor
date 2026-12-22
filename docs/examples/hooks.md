@@ -16,7 +16,7 @@ method you pass around as a value with `@bind`, and write state through
 selector reads. The selector runs on a tracked readonly view, and the component gets back a
 borrowed readonly selection: do not mutate it. To edit it, copy first (`{...selected}`) — the
 plain projection is cached for equality comparison, and a mutation can corrupt that comparison
-baseline (see "Selection results and ownership" in the README).
+baseline (see [Selection results and ownership](../guide/stores.md#selection-results-and-ownership)).
 Use it whenever a function component needs a slice of a store.
 
 <!-- example:file examples/interop/selectors/ProfileName.tsx#name -->
@@ -154,7 +154,7 @@ the returned value stays **live**: the hook caches a versioned snapshot record a
 detects publications without cloning. A scalar result is compared by value, so passing it to a
 memoized child is safe. A mutable or native object result can keep the same identity across
 publications, so a memoized child that receives it as a prop may skip a re-render; pass a
-detached projection of objects and arrays instead (see "Derived lists" in the README).
+detached projection of objects and arrays instead (see [Derived lists](../guide/derived.md#derived-lists)).
 
 <!-- example:file examples/interop/computed/CounterView.tsx#view -->
 ```tsx
