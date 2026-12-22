@@ -4,14 +4,11 @@ import {C} from "../Models/ComponentSymbols";
 
 import {TReadonly} from "../../Models/Base";
 import {TPath} from "../../Models/Paths";
-import {transferCompletedReads} from "../../Store/Tracking/Observation/transferCompletedReads";
 import {completeReads} from "../../Store/Tracking/Observation/completeReads";
 import {readCoverage} from "../../Store/Paths/Markers/readCoverage";
 import {sameReads} from "../../Store/Tracking/Observation/sameReads";
 import {IComputed} from "../../Models/Derived";
 import {getComputedSnapshotVersion} from "../../Derived/Freshness/getComputedSnapshotVersion";
-import {EResourceStatus} from "../../Models/Enums/EResourceStatus";
-import {isCacheSupersededError} from "../../Resource/Cache/Reader/isCacheSupersededError";
 import {resourceReader} from "../../Resource/Cache/Reader/resourceReader";
 import {TResourceArgs, IResourceSource, IResourceView} from "../../Models/Resource";
 import {IReadableCarburetor, ICarburetorSubscription} from "../../Models/Store";
@@ -24,7 +21,8 @@ import {
     IConnectionSource,
     IRenderAttempt,
 } from "../Models/Connection";
-import {buildTrackedView} from "./buildTrackedView";
+import {buildTrackedView} from "./Reading/buildTrackedView";
+import {DeferredResourceLoad} from "./Reading/DeferredResourceLoad";
 import {buildPersistentView} from "../Connection/buildPersistentView";
 import {declareConnection} from "../Connection/declareConnection";
 import {reportLiveViewEscape} from "../Connection/reportLiveViewEscape";
@@ -37,7 +35,6 @@ import {TCompletedReads} from "../../Store/Tracking/Observation/Models";
 import {getSelectionAttemptIdentity} from "../Models/getSelectionAttemptIdentity";
 import {AttemptEntry} from "../Models/AttemptEntry";
 import {CoveredReads} from "../Models/CoveredReads";
-import {holdsResource} from "../Models/holdsResource";
 import {AntiHookComponentFoundation} from "./Foundation";
 
 export abstract class AntiHookComponentReads<P = {}, S = {}> extends AntiHookComponentFoundation<P, S> {
@@ -399,96 +396,10 @@ export abstract class AntiHookComponentReads<P = {}, S = {}> extends AntiHookCom
                     attempt.deferredLoads = [];
                 }
 
-                attempt.deferredLoads.push(() => {
-                    const ownsAttempt = (): boolean => !attempt.abandoned
-                        && this[C.renderAttempt] === undefined && this[C.pendingAttempt] === attempt
-                        && this[C.committedAttempt] === attempt;
-                    const slot = this[C.tracked]?.get(source);
-                    if (!ownsAttempt() || slot === undefined || !holdsResource(slot, source, path)) return;
-                    // The slot this load started from is still the one filed for the entry.
-                    const stillFiled = (): boolean => this[C.tracked]?.get(source) === slot
-                        && holdsResource(slot, source, path);
-                    const current = source.resolve(...args);
-                    if (current.path !== path || !resourceReader.worthFetching(current.view)
-                        || !ownsAttempt() || !stillFiled()) return;
-                    // Preserve custom-source rejection visibility without allocating terminal metadata.
-                    if (fieldView === undefined) {
-                        void source.load(...args);
-                        return;
-                    }
-                    const loads = slot.resourceLoads ??= new Map();
-                    const loading = source.load(...args);
-                    if (loads.get(path) === loading) return;
-                    if (slot.resourceLoads === loads) loads.set(path, loading);
-                    const finish = (superseded: boolean): void => {
-                        if (slot.resourceLoads !== loads || loads.get(path) !== loading) return;
-                        loads.delete(path);
-                        if (!stillFiled()) return;
-                        const settled = source.resolve(...args);
-                        if (!stillFiled() || slot.resourceLoads !== loads || loads.has(path)
-                            || settled.path !== path || (superseded
-                            && (settled.view.status === EResourceStatus.Pending || settled.view.refreshing))) return;
-                        if (resourceReader.rearm(settled.view)
-                            || (superseded && settled.present === false
-                                && resourceReader.worthFetching(settled.view))) {
-                            this.forceUpdate();
-                        }
-                    };
-                    void loading.then(() => finish(false), (error: unknown) => {
-                        if (!isCacheSupersededError(error, source, loading)) {
-                            if (slot.resourceLoads === loads && loads.get(path) === loading) loads.delete(path);
-                            throw error;
-                        }
-                        finish(true);
-                    });
-                    // Observe publication at this start, before another queued load can retire it.
-                    // An absent custom load has no lifecycle transition to recover; its rejection
-                    // remains owned by the terminal handler above, not an automatic retry.
-                    const started = source.resolve(...args);
-                    const publishedLoading = started.path === path && started.present !== false
-                        && (started.view.status === EResourceStatus.Pending || started.view.refreshing);
-                    // All starts keep the original absent-default wrapper until the entire
-                    // queue has run. Terminal ownership above precedes any adoption failure.
-                    return (): void => {
-                        const committed = slot.committed;
-                        if (!ownsAttempt() || !stillFiled() || committed === undefined
-                            || slot.installed === undefined
-                            || slot.resourceLoads !== loads || loads.get(path) !== loading) return;
-                        const adopted = source.resolve(...args);
-                        if (adopted.path !== path || !ownsAttempt() || !stillFiled()
-                            || slot.committed !== committed
-                            || slot.resourceLoads !== loads || loads.get(path) !== loading) return;
-                        // Copy, then close and transfer: never extend a filed closed set.
-                        const reads = new Set(committed.reads);
-                        resourceReader.collect(adopted, read => { reads.add(read); });
-                        const completed = completeReads(reads);
-                        if (!sameReads(slot.installed.reads, completed)) {
-                            source.subscribe(
-                                this[C.onCarburetorUpdate],
-                                transferCompletedReads(completed, this[C.uid])
-                            );
-                            // A source override can reenter while subscribing. Do not publish
-                            // this attempt's handle over a newer commit or a released slot.
-                            if (!ownsAttempt() || this[C.tracked]?.get(source) !== slot
-                                || slot.committed !== committed || slot.installed?.carburetor !== source
-                                || slot.resourceLoads !== loads || loads.get(path) !== loading) return;
-                            slot.installed = {carburetor: source, reads: completed};
-                            committed.reads = completed;
-                        }
-                        // A later start can abort an already-started loader before adoption.
-                        // Filing its Idle status cannot recover the notification already missed;
-                        // its ordinary promise still waits for the retired loader's answer.
-                        const demand = source.resolve(...args);
-                        if (!ownsAttempt() || !stillFiled() || slot.committed !== committed
-                            || demand.path !== path
-                            || slot.resourceLoads !== loads || loads.get(path) !== loading) return;
-                        if (publishedLoading && demand.view.status !== EResourceStatus.Pending
-                            && !demand.view.refreshing && resourceReader.worthFetching(demand.view)) {
-                            // Schedule a fresh render/commit, never load recursively here.
-                            this.forceUpdate();
-                        }
-                    };
-                });
+                const deferred = new DeferredResourceLoad(
+                    this, attempt, source, args, path, fieldView === undefined
+                );
+                attempt.deferredLoads.push(() => deferred.start());
             } else if (IS_DEVELOPMENT) {
                 diagnostics.report(
                     'useResource() skipped the deferred load for entry ' + path +
