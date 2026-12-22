@@ -12,6 +12,7 @@ import {
     ResourceCarburetor,
     ScopedAntiHookComponent
 } from "@/Carburetor";
+import type {ITestClock} from "@/Testing/ITestClock";
 
 interface ICounterData {
     value: number;
@@ -465,6 +466,27 @@ describe('CarburetorScope', () => {
             expect(calls).toEqual([1]);
             expect(client.get(counterToken).getData().value).toEqual(2);
         });
+    });
+
+    test('an instance the test clock cannot be attached to is still owned and frees its token', () => {
+        let disposed = 0;
+
+        class CountingDisposal extends CounterCarburetor {
+            public dispose(): void {
+                disposed++;
+                super.dispose();
+            }
+        }
+
+        const token = carburetorToken(() => new CountingDisposal({value: 0}), 'scope-test/clockless');
+        const scope = new CarburetorScope();
+        const broken = {now: (): number => { throw new Error('clock failed'); }};
+        scope.useTestClock(broken as unknown as ITestClock);
+
+        expect(() => scope.get(token)).toThrow('clock failed');
+        expect(scope.has(token)).toBe(false);
+        scope.dispose();
+        expect(disposed).toBe(1);
     });
 });
 

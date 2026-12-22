@@ -119,24 +119,26 @@ export class CarburetorScope implements ITestingScopeVisit {
             throw disposedError;
         }
         this.instances.set(token.id, created);
-        this.attachClock(created);
+        // Owned before anything that can throw: whatever happens next, dispose() closes it.
         this.own(created);
-        // Own keys only: a token named like an Object.prototype member must not match.
-        if (this.lazyHydration !== undefined && Object.prototype.hasOwnProperty.call(this.lazyHydration, token.id)) {
-            try {
-                // Inside the guard with fromJSON: reading the members isInspectable() checks may
-                // throw too (a getter, a Proxy), and the slot must not stay taken then.
+        try {
+            // Inside the guard with fromJSON: attaching a clock and reading the members isInspectable()
+            // checks may throw too (a getter, a Proxy, the clock), and the slot must not stay taken then.
+            this.attachClock(created);
+            // Own keys only: a token named like an Object.prototype member must not match.
+            if (this.lazyHydration !== undefined && Object.prototype.hasOwnProperty.call(this.lazyHydration, token.id)
+                && this.isInspectable(created)) {
                 // Cloned, not adopted — same reason as in the eager hydrate() branch.
-                if (this.isInspectable(created)) created.fromJSON(deepClone(this.lazyHydration[token.id]));
-            } catch (error) {
-                // Keep the failed object in creationOrder: it remains scope-owned and must be
-                // disposed even though get() removes its unusable token slot for a later retry.
-                if (this.instances.get(token.id) === created) {
-                    this.instances.delete(token.id);
-                }
-                if (this.disposed) throw new Error('CarburetorScope: scope is disposed');
-                throw error;
+                created.fromJSON(deepClone(this.lazyHydration[token.id]));
             }
+        } catch (error) {
+            // Keep the failed object in creationOrder: it remains scope-owned and must be
+            // disposed even though get() removes its unusable token slot for a later retry.
+            if (this.instances.get(token.id) === created) {
+                this.instances.delete(token.id);
+            }
+            if (this.disposed) throw new Error('CarburetorScope: scope is disposed');
+            throw error;
         }
         if (this.disposed) throw new Error('CarburetorScope: scope is disposed');
         return created;

@@ -17,6 +17,7 @@ import {readCoverage} from "../Carburetor/Store/Paths/Markers/readCoverage";
 import {sameReads} from "../Carburetor/Store/Tracking/Observation/sameReads";
 import {ReadLedger} from "../Carburetor/Store/Paths/Markers/ReadLedger";
 import {getUid} from "../Carburetor/Store/Utils/getUid";
+import {reportRecoveryFailure} from "../Carburetor/Store/Diagnostics/Failures/reportRecoveryFailure";
 import {CARBURETOR_HAS_DRIFT, IInternalSubscriptionProtocol} from "../Carburetor/Store/Utils/Models";
 import {TSelector, TValueComparator} from "./Models";
 
@@ -121,6 +122,9 @@ const detach = <R>(value: R): R => {
  *
  * A selected class instance cannot be detached safely and throws; select its rendered
  * fields as plain values instead.
+ * A store that refuses a changed subscription keeps the previous one, and the hook attaches once more
+ * after the current turn. Refused again, it stays on the previous paths until a write to one of them or
+ * the next render.
  * Read primitive values with ordinary property access or `Reflect.get` inside `select`.
  * `Object.getOwnPropertyDescriptor(view, key)?.value` and `hasOwnProperty` inspect structure
  * without registering that value as a leaf dependency.
@@ -151,6 +155,8 @@ export const useCarburetorValue = <T extends object, R>(
     const pendingReads = useRef<TCompletedReads | null>(null);
     const active = useRef<IActiveSubscription<T> | null>(null);
     const notify = useRef<TSubscriber | null>(null);
+    // One retry at a time for a refused attachment; a retry that is refused too schedules no other.
+    const retrying = useRef(false);
     // R39-04: one owner of the store's write proofs per mounted hook, created with the first object selection.
     const targets = useRef<TargetsHold | null>(null);
 
@@ -198,15 +204,32 @@ export const useCarburetorValue = <T extends object, R>(
             id = carburetor.subscribe(onStoreChange, transferCompletedReads(reads, requestedId));
         } catch (error) {
             // A source can register before throwing; the explicit id makes rollback possible.
-            carburetor.unsubscribe(requestedId);
+            try {
+                carburetor.unsubscribe(requestedId);
+            } catch (recovery: unknown) {
+                reportRecoveryFailure(recovery, 'delivery');
+            }
+            // The previous subscription still watches the previous paths, so a write to a new one would not
+            // wake it: attach once more after this turn.
+            if (current && !retrying.current) {
+                retrying.current = true;
+                void Promise.resolve().then(() => {
+                    try {
+                        // Also has React compare the snapshot again: a write may have gone by meanwhile.
+                        notify.current?.();
+                    } catch (recovery: unknown) {
+                        reportRecoveryFailure(recovery, 'delivery');
+                    } finally {
+                        retrying.current = false;
+                    }
+                });
+            }
             throw error;
         }
 
-        if (current) {
-            current.carburetor.unsubscribe(current.id);
-        }
-
+        // Filed first: releasing the previous one may throw, and the new one must stay known.
         active.current = {carburetor, id, reads};
+        current?.carburetor.unsubscribe(current.id);
     }, [carburetor]);
 
     const subscribe = useCallback(

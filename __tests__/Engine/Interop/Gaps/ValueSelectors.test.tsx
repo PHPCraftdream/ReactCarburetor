@@ -2,7 +2,8 @@ import {act} from 'react';
 import {render} from '@testing-library/react';
 import {createResourceReader} from '@/Interop/createResourceReader';
 import {useCarburetorValue} from '@/Interop';
-import {Carburetor} from '@/Carburetor';
+import {rstest} from '@rstest/core';
+import {Carburetor, diagnostics} from '@/Carburetor';
 import type {IResourceResolution, IResourceSource, IResourceView} from '@/Carburetor/Models/Resource';
 import {EResourceStatus} from '@/Carburetor/Models/Enums/EResourceStatus';
 type Args = [];
@@ -79,31 +80,116 @@ describe('createResourceReader', () => {
 });
 
 describe('useCarburetorValue', () => {
-    test('a store that refuses the new subscription leaves the hook on the previous one', () => {
+    /** A hook over a store whose `subscribe` refuses on demand; the branch flips without changing the value. */
+    const makeRefusing = () => {
         const store = new Carburetor({useOther: false, first: 'same', other: 'same'});
         const subscribe = store.subscribe.bind(store);
-        const silenced = rstest.spyOn(console, 'error').mockImplementation(() => undefined);
-        let refuse = false;
+        const control = {refuse: false, refused: 0};
 
         store.subscribe = (callback, options) => {
-            if (refuse) throw new Error('subscribe failed');
+            if (control.refuse) {
+                control.refused++;
+                throw new Error('subscribe failed');
+            }
 
             return subscribe(callback, options);
         };
 
         const Title = () => <span>{useCarburetorValue(store, data => data.useOther ? data.other : data.first)}</span>;
+        const flip = () => act(() => { store.update(draft => { draft.useOther = true; }); });
+
+        return {store, control, Title, flip};
+    };
+
+    let silenced: {mockRestore: () => void};
+
+    beforeEach(() => {
+        silenced = rstest.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+        diagnostics.setFailureHandler(undefined);
+        silenced.mockRestore();
+    });
+
+    test('a store that refuses the new subscription leaves the hook on the previous one', () => {
+        const {store, control, Title, flip} = makeRefusing();
         const view = render(<Title/>);
 
-        // The branch flips without changing the value: only the subscription has to move, and it is refused.
-        refuse = true;
-        act(() => { store.update(draft => { draft.useOther = true; }); });
-        refuse = false;
+        control.refuse = true;
+        flip();
+        control.refuse = false;
         act(() => { store.update(draft => { draft.useOther = false; }); });
         act(() => { store.update(draft => { draft.first = 'changed'; }); });
 
         expect(view.container.textContent).toBe('changed');
         view.unmount();
-        silenced.mockRestore();
+    });
+
+    test('a refused subscription is attached again, so a write to the new path alone is shown', async () => {
+        const {store, control, Title, flip} = makeRefusing();
+        const view = render(<Title/>);
+
+        control.refuse = true;
+        flip();
+        control.refuse = false;
+        await act(() => Promise.resolve());
+        act(() => { store.update(draft => { draft.other = 'changed'; }); });
+
+        expect(view.container.textContent).toBe('changed');
+        view.unmount();
+    });
+
+    test('a subscription refused again is not retried in a loop', async () => {
+        const {control, Title, flip} = makeRefusing();
+        const view = render(<Title/>);
+
+        control.refuse = true;
+        flip();
+        await act(() => Promise.resolve());
+        await act(() => Promise.resolve());
+
+        expect(control.refused).toBe(2);
+        view.unmount();
+    });
+
+    test('a source that registered before throwing keeps nothing, and a failed rollback hides no error', async () => {
+        const store = new Carburetor({useOther: false, first: 'same', other: 'same'});
+        const subscribe = store.subscribe.bind(store);
+        const unsubscribe = store.unsubscribe.bind(store);
+        const live = new Set<string>();
+        const failures: string[] = [];
+        let refuse = false;
+
+        store.subscribe = (callback, options) => {
+            const id = subscribe(callback, options);
+            live.add(id);
+            if (refuse) throw new Error('subscribe failed');
+
+            return id;
+        };
+        store.unsubscribe = id => {
+            unsubscribe(id);
+            live.delete(id);
+            if (refuse) throw new Error('unsubscribe failed');
+        };
+        diagnostics.setFailureHandler(error => { failures.push((error as Error).message); });
+
+        const Title = () => <span>{useCarburetorValue(store, data => data.useOther ? data.other : data.first)}</span>;
+        const view = render(<Title/>);
+
+        refuse = true;
+        act(() => { store.update(draft => { draft.useOther = true; }); });
+
+        // The rollback is reported apart; the delivery still fails with the attachment's own error.
+        expect(failures).toEqual(['unsubscribe failed', 'subscribe failed']);
+        expect(live.size).toBe(1);
+
+        refuse = false;
+        await act(() => Promise.resolve());
+        expect(live.size).toBe(1);
+        view.unmount();
+        expect(live.size).toBe(0);
     });
 
     test('an inline selector that turns 0 into -0 over an unchanged store is rendered', () => {
