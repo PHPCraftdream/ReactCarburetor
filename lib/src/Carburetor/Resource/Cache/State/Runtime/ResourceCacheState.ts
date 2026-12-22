@@ -32,6 +32,11 @@ import {skipDefaultCreation} from "./skipDefaultCreation";
 
 const abortCacheRequest = (request: ICacheRequest): void => request.controller.abort();
 
+/** Lets go of a request clear() cancelled; one still running is left alone. */
+const releaseCancelled = (request: ICacheRequest): void => {
+    if (request.controller.signal.aborted) requestSettlement.release(request);
+};
+
 /** Owns cache root installation, cancellation, invalidation and eviction. */
 export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends Carburetor<IResourceCacheData<T>> {
     /** Loader retained independently of subclass names. */
@@ -354,23 +359,25 @@ export abstract class ResourceCacheState<T, TArgs extends TResourceArgs> extends
                 }
             }
 
-            keys.forEach((key: string) => {
-                // An earlier key's listener may have started this request: what this call cancels, it lets go.
-                const request = this[R.runtimeFor](key)?.request;
-                this[R.forgetKey](key);
-                if (request?.controller.signal.aborted) requestSettlement.release(request);
-            });
-            // Every captured request must settle: forgetKey already aborted the ordinary
-            // ones, so this abort only fires for a request forgetKey never reached (its
-            // entry was removed by a public replacement). A reentrant same-key request
-            // from an abort listener is a different object, absent from this capture,
-            // so it survives both.
-            live.forEach(([key, request]: [string, ICacheRequest]) => {
-                if (this[R.runtimeFor](key)?.request === request) {
-                    this[R.abortKey](key);
-                }
-                requestSettlement.release(request);
-            });
+            // What this call cancels it lets go, however it ends.
+            const met = new Set<ICacheRequest>();
+            for (const [, request] of live) met.add(request);
+            try {
+                keys.forEach((key: string) => {
+                    // An earlier key's listener may have started this request.
+                    const request = this[R.runtimeFor](key)?.request;
+                    if (request) met.add(request);
+                    this[R.forgetKey](key);
+                });
+                // forgetKey aborted the ordinary ones: this reaches a request whose entry a public
+                // replacement removed. A same-key request an abort listener started is another object,
+                // absent from this capture, and survives.
+                live.forEach(([key, request]: [string, ICacheRequest]) => {
+                    if (this[R.runtimeFor](key)?.request === request) this[R.abortKey](key);
+                });
+            } finally {
+                met.forEach(releaseCancelled);
+            }
         } finally {
             this[R.finishBulk]();
         }

@@ -41,13 +41,21 @@ export const createAnswerMemory = <T>(
             memory.set(key, remembered);
             return remembered;
         },
-        /** Stores a successful answer, sweeping stale entries, then evicting over budget. */
+        /** Stores a successful answer, sweeping stale entries, then evicting over budget.
+         *
+         * @param key - the encoded arguments.
+         * @param data - the answer.
+         * @param updatedAt - the time just read for it: the sweep measures staleness from it.
+         */
         remember(key: string, data: T, updatedAt: number): void {
             memory.delete(key);
             memory.set(key, {data, updatedAt});
-            // Full sweep: LRU order is not updatedAt order, so scan every entry.
-            for (const [staleKey, entry] of memory) {
-                if (!this.isFresh(entry.updatedAt)) memory.delete(staleKey);
+            // Full sweep: LRU order is not updatedAt order, so scan every entry. The clock is not asked
+            // again, and answers that never go stale need no pass.
+            if (ttl !== undefined && ttl !== Infinity) {
+                for (const [staleKey, entry] of memory) {
+                    if (!(updatedAt - entry.updatedAt < ttl)) memory.delete(staleKey);
+                }
             }
             if (maxEntries !== undefined && maxEntries !== Infinity) {
                 while (memory.size > maxEntries) {

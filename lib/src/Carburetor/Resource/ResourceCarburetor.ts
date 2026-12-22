@@ -26,16 +26,10 @@ import {getInitialResourceData} from "./Slot/getInitialResourceData";
 import {prepareSlotPublication} from "./Keys/prepareSlotPublication";
 import {applyResourceStatus} from "./Status/applyResourceStatus";
 import {DEFAULT_MAX_ENTRIES, DEFAULT_TTL} from "./Cache/State/Runtime/Models";
-import {describeError} from "./Status/describeError";
-
-const noop = (): void => undefined;
-
-/** A request that never reached its loader rejects as cancelled instead of appearing successful. */
-const createSupersededError = (): Error => {
-    const error = new Error('Resource request was superseded before it started');
-    error.name = 'AbortError';
-    return error;
-};
+import {describeRejection} from "./Status/describeRejection";
+import {createSupersededError} from "./Status/createSupersededError";
+import {readClock} from "./Status/readClock";
+import {noop} from "../Store/Utils/Graph/Events/noop";
 
 /** An async value with explicit status: shared requests per key, fresh memory answers
  * without a request; `suspend` serves only the key an answer settled under. */
@@ -518,22 +512,30 @@ export class ResourceCarburetor<T, TArgs extends TResourceArgs = []> extends Car
      * @param request - the in-flight request being settled; must still own the slot.
      * @param data - the loader's answer to publish and remember. */
     public [R.settleSuccess](request: ISlotRequest<TArgs>, data: T): void {
-        const now = storeLifecycle.now(this); // The caller's clock may dispose the store: read, then check.
-        if (!this[R.isCurrent](request)) return;
+        if (!this[R.isCurrent](request)) return; // Superseded: the caller's clock is not asked.
+        const clock = readClock(this);
+        if (clock.failed) {
+            this[R.settleError](request, clock.error); // Without a time the request fails, not left in flight.
+            throw clock.error;
+        }
+        if (!this[R.isCurrent](request)) return; // The clock may have disposed the store.
         const runtime = this[R.ensureRuntime]();
         runtime.request = undefined;
         const previous = this.data;
         const next = prepareSlotPublication(
-            previous, {status: EResourceStatus.Success, data, error: undefined, updatedAt: now},
+            previous, {status: EResourceStatus.Success, data, error: undefined, updatedAt: clock.now},
         );
         runtime.answer = {key: request.key, owner: next ?? previous};
         if (next) {
-            // A foreign/locked state settles through an owned graph; commitState publishes once.
+            // A locked state settles through an owned graph. Remembered first: what a subscriber clears stays so.
+            this[R.memory].remember(request.key, data, clock.now);
             try {
                 this[S.commitState](next, {origin: 'operational', owner: request, representation: 'owned-operational'});
-                this[R.memory].remember(request.key, data, now);
             } catch (error: unknown) {
-                if (runtime.answer?.owner !== this.data) runtime.answer = undefined;
+                if (runtime.answer?.owner !== this.data) {
+                    runtime.answer = undefined;
+                    this[R.memory].forget(request.key);
+                }
                 throw error;
             }
             return;
@@ -543,8 +545,8 @@ export class ResourceCarburetor<T, TArgs extends TResourceArgs = []> extends Car
             applyResourceStatus(draft, EResourceStatus.Success);
             draft.data = data;
             draft.error = undefined;
-            draft.updatedAt = now;
-            this[R.memory].remember(request.key, data, now);
+            draft.updatedAt = clock.now;
+            this[R.memory].remember(request.key, data, clock.now);
         } finally {
             this.emitUpdate();
         }
@@ -556,25 +558,23 @@ export class ResourceCarburetor<T, TArgs extends TResourceArgs = []> extends Car
     public [R.settleError](request: ISlotRequest<TArgs>, error: unknown): void {
         if (!this[R.isCurrent](request)) return;
         const runtime = this[R.ensureRuntime]();
-        let message: string;
-        let thrown: {error: unknown} | undefined;
-        try {
-            message = describeError(error);
-        } catch (descriptionError: unknown) {
-            message = 'Carburetor: resource failed';
-            thrown = {error: descriptionError};
-        }
-        const now = storeLifecycle.now(this); // As above: the check comes after the clock.
+        const rejection = describeRejection(error);
+        const clock = readClock(this);
+        if (clock.failed) rejection.thrown ??= {error: clock.error}; // The failure is published all the same.
+        const now = clock.failed ? this.data.updatedAt : clock.now;
+        // The clock is the caller's: asked first, then whether this request still owns the slot.
         if (this[R.runtime] !== runtime || this[R.operationVersion] !== request.generation
             || !this[R.isCurrent](request)) {
-            if (thrown) throw thrown.error;
+            if (rejection.thrown) throw rejection.thrown.error;
             return;
         }
         runtime.request = undefined;
         const previous = this.data;
         const next = prepareSlotPublication(previous,
-            {status: EResourceStatus.Error, data: previous.data, error: message, updatedAt: now});
-        runtime.answer = {key: request.key, owner: next ?? previous, failure: {value: error, message}};
+            {status: EResourceStatus.Error, data: previous.data, error: rejection.message, updatedAt: now});
+        runtime.answer = {
+            key: request.key, owner: next ?? previous, failure: {value: error, message: rejection.message},
+        };
         // A failed answer for this key must not be served from memory again (D4).
         this[R.memory].forget(request.key);
         if (next) {
@@ -589,12 +589,12 @@ export class ResourceCarburetor<T, TArgs extends TResourceArgs = []> extends Car
             try {
                 const draft = this.draft;
                 applyResourceStatus(draft, EResourceStatus.Error);
-                draft.error = message;
+                draft.error = rejection.message;
                 draft.updatedAt = now;
             } finally {
                 this.emitUpdate();
             }
         }
-        if (thrown) throw thrown.error;
+        if (rejection.thrown) throw rejection.thrown.error;
     }
 }

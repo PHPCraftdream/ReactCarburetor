@@ -9,7 +9,8 @@ import {
     TResourceArgs,
     TResourceLoader,
 } from "../../Models/Resource";
-import {describeError} from "../Status/describeError";
+import {describeRejection} from "../Status/describeRejection";
+import {readClock} from "../Status/readClock";
 import {dropEventArgs} from "../Slot/dropEventArgs";
 import {reportRecoveryFailure} from "../../Store/Diagnostics/Failures/reportRecoveryFailure";
 import {getInitialCacheEntry} from "./State/getInitialCacheEntry";
@@ -408,9 +409,14 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
      * @param data - loader value adopted verbatim.
      */
     public [R.settleSuccess](key: string, request: ICacheRequest, data: T): void {
-        // The clock is the caller's and may dispose the cache: read before asking whether to publish.
-        const now = storeLifecycle.now(this);
-        if (!this[R.isCurrent](key, request)) return;
+        if (!this[R.isCurrent](key, request)) return; // Superseded: the caller's clock is not asked.
+        const clock = readClock(this);
+        if (clock.failed) {
+            // Without a time the request fails; the key is not left loading.
+            this[R.settleFailure](key, request, clock.error);
+            throw clock.error;
+        }
+        if (!this[R.isCurrent](key, request)) return; // The clock may have disposed the cache.
         const runtime = this[R.runtimeFor](key) as ICacheRuntime<T>;
         runtime.request = undefined;
         const entry = this.data.entries[key];
@@ -429,7 +435,7 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
             applyResourceStatus(current(), EResourceStatus.Success);
             current().data = data;
             current().error = undefined;
-            current().updatedAt = now;
+            current().updatedAt = clock.now;
             current().refreshing = false;
             current().invalidated = invalidated;
             current().failed = false;
@@ -448,14 +454,7 @@ export abstract class ResourceCacheLifecycle<T, TArgs extends TResourceArgs> ext
         if (!this[R.isCurrent](key, request)) return;
         const runtime = this[R.runtimeFor](key) as ICacheRuntime<T>;
         runtime.request = undefined;
-        let message: string;
-        let thrown: {error: unknown} | undefined;
-        try {
-            message = describeError(error);
-        } catch (descriptionError: unknown) {
-            message = 'Carburetor: resource failed';
-            thrown = {error: descriptionError};
-        }
+        const {message, thrown} = describeRejection(error);
         if (!this[R.isVacant](key, runtime, request) || request.controller.signal.aborted) {
             if (thrown) throw thrown.error;
             return;

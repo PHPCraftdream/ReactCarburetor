@@ -234,3 +234,16 @@ describe('answer memory retention', () => {
         expect(memory.fresh('fresh')).toEqual({data: 'b', updatedAt: memory.fresh('fresh')!.updatedAt});
     });
 });
+
+describe('answer memory and the clock', () => {
+    test('remember() asks the clock nothing: the answer brings its own time', () => {
+        let asked = 0;
+        const memory = createAnswerMemory<string>(30, undefined, () => { asked++; return 0; });
+
+        memory.remember('old', 'x', 100);
+        memory.remember('new', 'y', 200);
+
+        expect(asked).toBe(0);
+        expect(memory.size()).toBe(1);
+    });
+});
