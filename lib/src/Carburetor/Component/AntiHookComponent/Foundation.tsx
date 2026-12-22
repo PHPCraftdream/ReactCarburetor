@@ -424,5 +424,5 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
     public abstract get [C.onCarburetorUpdate](): () => void;
     public abstract [C.commitSubscriptions](): void;
     public abstract [C.releaseSubscriptions](): void;
-    public abstract [C.reportTeardownFailure](failure: string, error?: unknown): void;
+    public abstract [C.reportTeardownFailure](failure: string, ...thrown: unknown[]): void;
 }

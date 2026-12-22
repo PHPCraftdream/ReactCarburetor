@@ -247,7 +247,14 @@ export abstract class AntiHookComponentReads<P = {}, S = {}> extends AntiHookCom
                 return false;
             }
 
-            this[C.migrateConnectionReads](connection, reads, version);
+            try {
+                this[C.migrateConnectionReads](connection, reads, version);
+            } catch (error: unknown) {
+                // The old reads are filed again and no longer describe the selection: a render files the new ones.
+                this.forceUpdate();
+
+                throw error;
+            }
 
             return true;
         };

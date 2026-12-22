@@ -17,6 +17,8 @@ import {
 } from "../Models/Connection";
 import {AntiHookComponentEffects} from "./Effects";
 import {diagnostics} from '../../Store/Diagnostics/DiagnosticsInstance';
+import {describeFailure} from '../../Store/Diagnostics/Failures/describeFailure';
+import {reportRecoveryFailure} from '../../Store/Diagnostics/Failures/reportRecoveryFailure';
 declare const process: {env: {NODE_ENV?: string}};
 
 /** What a component that never connected iterates over. */
@@ -99,8 +101,8 @@ export abstract class AntiHookComponentSubscriptions<P = {}, S = {}> extends Ant
                         continue;
                     }
 
-                    this[C.releaseSlot](this[C.uid], slot);
                     this[C.tracked]!.delete(source);
+                    this[C.retireSlot](this[C.uid], slot);
                 }
             }
 
@@ -291,18 +293,13 @@ export abstract class AntiHookComponentSubscriptions<P = {}, S = {}> extends Ant
             return;
         }
 
-        if (connection.installed && connection.installed.carburetor !== committed.carburetor) {
-            connection.installed.carburetor.unsubscribe(connection.uid);
-            connection.installed = undefined;
-        }
+        const installed = connection.installed;
 
-        if (connection.installed === undefined || !sameReads(connection.installed.reads, reads)) {
-            committed.carburetor.subscribe(
-                connection.wake ?? this[C.onCarburetorUpdate], transferCompletedReads(reads, connection.uid)
-            );
-            connection.installed = {carburetor: committed.carburetor, reads};
-        } else if (connection.installed.reads !== reads) {
-            reads = connection.installed.reads as TCompletedReads;
+        if (installed === undefined || installed.carburetor !== committed.carburetor
+            || !sameReads(installed.reads, reads)) {
+            this[C.installSubscription](connection.uid, connection, committed.carburetor, reads);
+        } else if (installed.reads !== reads) {
+            reads = installed.reads;
         }
 
         committed.reads = reads;
@@ -336,34 +333,21 @@ export abstract class AntiHookComponentSubscriptions<P = {}, S = {}> extends Ant
         const installed = slot.installed;
 
         if (!committed) {
-            if (installed) {
-                installed.carburetor.unsubscribe(uid);
-                slot.installed = undefined;
-            }
-            slot.targets?.sync(undefined);
+            this[C.retireSlot](uid, slot);
 
             return false;
-        }
-
-        if (installed && installed.carburetor !== committed.carburetor) {
-            installed.carburetor.unsubscribe(uid);
-            slot.installed = undefined;
         }
 
         // An unchanged read set skips re-registering: SubscriberIndex would remove and
         // re-walk every ancestor of every path only to arrive at the same entries — pure
         // cost. The version check below still runs either way.
-        if (slot.installed === undefined || !sameReads(slot.installed.reads, committed.reads)) {
-            // Reuses the slot's id and transfers the attempt's now-closed Set directly into the
-            // subscriber index; the selection/comparison/detachment work finished before render closed.
-            committed.carburetor.subscribe(
-                slot.wake ?? this[C.onCarburetorUpdate], transferCompletedReads(committed.reads, uid)
-            );
-            slot.installed = {carburetor: committed.carburetor, reads: committed.reads};
-        } else if (slot.installed.reads !== committed.reads) {
+        if (installed === undefined || installed.carburetor !== committed.carburetor
+            || !sameReads(installed.reads, committed.reads)) {
+            this[C.installSubscription](uid, slot, committed.carburetor, committed.reads);
+        } else if (installed.reads !== committed.reads) {
             // Adopt the filed set: the drift answer below is O(1) only for that identity.
-            slot.ledger?.adopt(committed.reads, slot.installed.reads);
-            committed.reads = slot.installed.reads;
+            slot.ledger?.adopt(committed.reads, installed.reads);
+            committed.reads = installed.reads;
         }
 
         // R39-04: one owner per slot and source, held while the slot is committed and subscribed.
@@ -384,6 +368,64 @@ export abstract class AntiHookComponentSubscriptions<P = {}, S = {}> extends Ant
     }
 
     /**
+     * Files a slot's registration under its id, replacing the one installed. A refusal leaves the
+     * handle describing what the store holds: the previous registration is filed again, and what the
+     * source registered before it threw is ended.
+     *
+     * @param uid - the id the registration is keyed under
+     * @param slot - the slot being registered
+     * @param carburetor - the store to register in
+     * @param reads - the closed read set transferred to the store's index
+     */
+    private [C.installSubscription](
+        uid: string, slot: IDependencySlot, carburetor: ICarburetorSubscription, reads: TCompletedReads
+    ): void {
+        const previous = slot.installed;
+        // Reuses the slot's id and transfers the attempt's now-closed Set directly into the
+        // subscriber index; the selection/comparison/detachment work finished before render closed.
+        const wake = slot.wake ?? this[C.onCarburetorUpdate];
+
+        // Another store's registration ends first: two wrappers of one store share its ids.
+        if (previous && previous.carburetor !== carburetor) this[C.retireSlot](uid, slot);
+        slot.installed = undefined;
+
+        try {
+            carburetor.subscribe(wake, transferCompletedReads(reads, uid));
+        } catch (error: unknown) {
+            try {
+                if (previous?.carburetor !== carburetor) carburetor.unsubscribe(uid);
+                previous?.carburetor.subscribe(wake, transferCompletedReads(previous.reads, uid));
+                slot.installed = previous;
+            } catch (recovery: unknown) {
+                reportRecoveryFailure(recovery, 'delivery');
+                slot.installed = previous;
+                this[C.retireSlot](uid, slot);
+            }
+
+            throw error;
+        }
+
+        slot.installed = {carburetor, reads};
+    }
+
+    /**
+     * Releases a slot while a commit or a teardown goes on: a source that refuses to end the
+     * registration is reported, and costs the other slots nothing.
+     *
+     * @param uid - the id the registration is keyed under
+     * @param slot - the slot to release
+     */
+    private [C.retireSlot](uid: string, slot: IDependencySlot): void {
+        try {
+            this[C.releaseSlot](uid, slot);
+        } catch (error: unknown) {
+            this[C.reportTeardownFailure](
+                'a source refused to end a subscription: ' + describeFailure(error) + '.', error
+            );
+        }
+    }
+
+    /**
      * Ends a slot's active registration, leaving its committed description untouched.
      *
      * Serves both callers that want exactly that: teardown (clear every handle, keep every
@@ -396,11 +438,14 @@ export abstract class AntiHookComponentSubscriptions<P = {}, S = {}> extends Ant
      */
     private [C.releaseSlot](uid: string, slot: IDependencySlot): void {
         slot.resourceLoads = undefined;
-        if (slot.installed) {
-            slot.installed.carburetor.unsubscribe(uid);
-            slot.installed = undefined;
+        // Detached before the source's code runs: a refusal leaves no handle to end twice.
+        const installed = slot.installed;
+        slot.installed = undefined;
+        try {
+            installed?.carburetor.unsubscribe(uid);
+        } finally {
+            slot.targets?.sync(undefined);
         }
-        slot.targets?.sync(undefined);
     }
 
     /**
@@ -416,11 +461,11 @@ export abstract class AntiHookComponentSubscriptions<P = {}, S = {}> extends Ant
      */
     public [C.releaseSubscriptions](): void {
         this[C.tracked]?.forEach((slot: ITrackedCarburetor) => {
-            this[C.releaseSlot](this[C.uid], slot);
+            this[C.retireSlot](this[C.uid], slot);
         });
 
         this[C.connections]?.forEach((connection: IConnection) => {
-            this[C.releaseSlot](connection.uid, connection);
+            this[C.retireSlot](connection.uid, connection);
         });
 
         this[C.renderAttempt] = undefined;

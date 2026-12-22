@@ -8,7 +8,8 @@ const fields = ['uid', 'effects', 'tracked', 'connections', 'renderAttempt', 'pe
 const helpers = ['installRenderBoundary', 'buildRenderBoundary', 'openRenderAttempt', 'closeRenderAttempt',
     'commitSubscriptions', 'ensureTracked', 'buildDescription', 'applyDescription', 'migrateConnectionReads',
     'alignSubscription', 'releaseSlot', 'releaseSubscriptions', 'declareConnection', 'loadStaleResources',
-    'track', 'reportTeardownFailure', 'ensureEffects', 'releaseEffects'];
+    'track', 'reportTeardownFailure', 'ensureEffects', 'releaseEffects', 'installSubscription', 'retireSlot',
+    'declaresLate'];
 const reactNames = new Set(['props', 'context', 'refs', 'updater', 'state', 'render',
     '_reactInternals', '_reactInternalInstance']);
 

@@ -33,6 +33,9 @@ interface IEventRegistration {
 /** Marks what was declared outside `useEffects`: no pass can tell it was dropped, so unmount releases it. */
 const OUTSIDE_PASS = 0;
 
+/** What `effectPass` holds while unmount runs the cleanups: nothing declared then would be released. */
+const TEARING_DOWN = Number.NaN;
+
 /**
  * Whether a finished pass no longer declares what this number was recorded for.
  *
@@ -56,7 +59,7 @@ const sameStoreEffect = (deps: TEffectDeps, source: unknown, second: unknown, th
         : deps.length === 3 && deps[0] === source && deps[1] === second && deps[2] === third;
 
 export abstract class AntiHookComponentEffects<P = {}, S = {}> extends AntiHookComponentReads<P, S> {
-    /** Number of the last `useEffects` pass, from 1; negative while no pass is running. */
+    /** Number of the last `useEffects` pass, from 1; negative while no pass is running; see TEARING_DOWN. */
     private [C.effectPass]: number = OUTSIDE_PASS;
 
     /**
@@ -101,14 +104,28 @@ export abstract class AntiHookComponentEffects<P = {}, S = {}> extends AntiHookC
      * build reports nothing.
      *
      * @param failure - the message to report, already naming what ran and what it cost
-     * @param error - the thrown value behind the message, handed to the failure handler as it was
-     * thrown; absent for a report that names no thrown value
+     * @param thrown - the thrown value behind the message, handed to the failure handler as it was
+     * thrown, `undefined` included; omitted for a report that names no thrown value
      */
-    public [C.reportTeardownFailure](failure: string, error?: unknown): void {
-        diagnostics.reportFailure(error === undefined ? new Error(failure) : error, 'teardown');
+    public [C.reportTeardownFailure](failure: string, ...thrown: unknown[]): void {
+        diagnostics.reportFailure(thrown.length === 0 ? new Error(failure) : thrown[0], 'teardown');
         if (process.env.NODE_ENV !== 'production') {
             reportIsolated(failure);
         }
+    }
+
+    /** Whether unmount is running the cleanups; a declaration made now is refused and reported.
+     *
+     * @param api - the method the cleanup called.
+     */
+    private [C.declaresLate](api: string): boolean {
+        if (!Number.isNaN(this[C.effectPass])) return false;
+        this[C.reportTeardownFailure](
+            api + '() was called by a cleanup while a component unmounted; nothing was registered, ' +
+            'since nothing would release it.'
+        );
+
+        return true;
     }
 
     /** Event registrations are stored under an internal symbol to avoid subclass field collisions. */
@@ -131,6 +148,8 @@ export abstract class AntiHookComponentEffects<P = {}, S = {}> extends AntiHookC
         name: K,
         handler: (payload: TEvents[K]) => void
     ): void {
+        if (this[C.declaresLate]('useEvent')) return;
+
         let registrations = this[C.eventSubscriptions];
 
         if (registrations === undefined) {
@@ -274,6 +293,8 @@ export abstract class AntiHookComponentEffects<P = {}, S = {}> extends AntiHookC
         callBackOrDeps?: TEffect | TEffectDeps,
         deps?: TEffectDeps
     ): void {
+        if (this[C.declaresLate]('useEffect')) return;
+
         const pass = Math.max(this[C.effectPass], OUTSIDE_PASS);
         const isNamed = typeof nameOrEffect === 'string';
         const callBack = isNamed ? callBackOrDeps as TEffect : nameOrEffect;
@@ -400,6 +421,8 @@ export abstract class AntiHookComponentEffects<P = {}, S = {}> extends AntiHookC
         }
 
         const failures: unknown[] = [];
+        const pass = this[C.effectPass];
+        this[C.effectPass] = TEARING_DOWN;
 
         records?.forEach(({cleanup}: IEffectRecord) => {
             if (cleanup) {
@@ -418,6 +441,9 @@ export abstract class AntiHookComponentEffects<P = {}, S = {}> extends AntiHookC
                 failures.push(error);
             }
         });
+
+        // A replayed mount runs the effects again.
+        this[C.effectPass] = pass;
 
         // One report per teardown, covering effects and events alike.
         failures.forEach((error: unknown) => this[C.reportTeardownFailure](

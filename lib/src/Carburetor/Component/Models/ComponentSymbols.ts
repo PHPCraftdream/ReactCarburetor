@@ -14,6 +14,8 @@ export class C {
     public static readonly committedAttempt = Symbol("component.committedAttempt");
     /** Internal connections slot. */
     public static readonly connections = Symbol("component.connections");
+    /** Internal declaresLate slot. */
+    public static readonly declaresLate = Symbol("component.declaresLate");
     /** Internal declareConnection slot. */
     public static readonly declareConnection = Symbol("component.declareConnection");
     /** Internal effectPass slot. */
@@ -28,6 +30,10 @@ export class C {
     public static readonly attemptReader = Symbol("component.attemptReader");
     /** Internal getRenderAttempt slot. */
     public static readonly getRenderAttempt = Symbol("component.getRenderAttempt");
+    /** Internal installSubscription slot. */
+    public static readonly installSubscription = Symbol("component.installSubscription");
+    /** Internal retireSlot slot. */
+    public static readonly retireSlot = Symbol("component.retireSlot");
     /** Internal installRenderBoundary slot. */
     public static readonly installRenderBoundary = Symbol("component.installRenderBoundary");
     /** Internal loadStaleResources slot. */
