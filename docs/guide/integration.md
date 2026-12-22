@@ -5,8 +5,17 @@ Hooks interop, and the engine without React.
 ## Hooks interop
 
 The recommended lint preset reports hooks in components, these included: a component that needs one is an
-`AntiHookComponent`. This entry is for a codebase that keeps its hooks and turns
-[`no-react-hooks-in-components`](../rules.md#hook-free-components) off.
+`AntiHookComponent`. Code that reads stores through this entry allows it by mask in the options of
+[`no-react-hooks-in-components`](../rules.md#allowing-the-interop-hooks), for the whole project or for some
+folders:
+
+```json
+{
+  "rules": {
+    "carburetor/no-react-hooks-in-components": ["error", {"allow": ["@react-carburetor/core/interop"]}]
+  }
+}
+```
 
 The engine needs no hooks, but the ecosystem around it is hooks-first. An opt-in entry point
 bridges the boundary, with the same path precision: the selector is run through the tracking

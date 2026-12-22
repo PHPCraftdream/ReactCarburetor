@@ -5,7 +5,7 @@ library. They are the bridge for hooks-based code — a router shell, a third-pa
 an existing hooks codebase — while the engine itself needs no hooks at all. Stores are
 still classes extending `Carburetor` from `'@react-carburetor/core'`; these hooks only change
 how components read them. The recommended lint preset reports hooks in components, so a codebase that uses this
-entry turns [`no-react-hooks-in-components`](../rules.md#hook-free-components) off. All examples are compatible with React 18 and 19.
+entry [allows it by mask](../rules.md#allowing-the-interop-hooks): `"allow": ["@react-carburetor/core/interop"]`. All examples are compatible with React 18 and 19.
 
 Reminders that apply to every store below: no arrow-function class fields, decorate any
 method you pass around as a value with `@bind`, and write state through

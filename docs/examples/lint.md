@@ -25,12 +25,14 @@ The direct path works too:
 
 `require-module-function` accepts `scope: "all"` (default) or `"classes"`. The default analyzes clean nested functions throughout a file; `classes` limits nested-function findings to class bodies. Both retain eligible component-member analysis and cover clean callbacks in store classes. Unknown scope values or option keys are configuration errors.
 
-The recommended preset also switches oxlint's `typescript/unbound-method` off: it cannot see `@bind` (see [rules.md](../rules.md)). It also reports hooks in components; a codebase that keeps its hooks turns that rule off:
+The recommended preset also switches oxlint's `typescript/unbound-method` off: it cannot see `@bind` (see [rules.md](../rules.md)). It also reports hooks in components, `@react-carburetor/core/interop` included. A codebase that reads stores through that entry allows it by mask ([more masks](../rules.md#allowing-the-interop-hooks)):
 
 ```json
 {
   "extends": ["@react-carburetor/core/lint/recommended.oxlintrc.json"],
-  "rules": {"carburetor/no-react-hooks-in-components": "off"}
+  "rules": {
+    "carburetor/no-react-hooks-in-components": ["error", {"allow": ["@react-carburetor/core/interop"]}]
+  }
 }
 ```
 

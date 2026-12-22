@@ -278,6 +278,27 @@ mod tests {
         assert_eq!(lines(&diagnose(source, check)), [3, 4]);
     }
 
+    #[test]
+    fn the_interop_entry_is_allowed_by_mask_while_react_stays_reported() {
+        let source = "import {useState} from 'react';
+import {useCarburetorValue, useComputedValue as read} from '@react-carburetor/core/interop';
+function Widget() {
+    useState(0);
+    useCarburetorValue(store, selectCount);
+    return <p>{read(total)}</p>;
+}";
+        for (allow, expected) in [
+            ("@react-carburetor/core/interop", vec![4]),
+            ("@react-carburetor/core/interop#*", vec![4]),
+            ("@react-carburetor/*", vec![4]),
+            ("@react-carburetor/core/interop#useCarburetorValue", vec![4, 6]),
+        ] {
+            let options = format!(r#"{{"allow": ["{allow}"]}}"#);
+
+            assert_eq!(lines(&diagnose_options(source, &options)), expected, "{allow}");
+        }
+    }
+
     /// Runs the rule with the options a config file would give it.
     fn diagnose_options(source: &str, options: &str) -> Vec<Diagnostic> {
         let config = crate::config::parse(&format!(

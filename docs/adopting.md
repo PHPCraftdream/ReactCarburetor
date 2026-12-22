@@ -42,8 +42,9 @@ Functional components need no rewrite. `useCarburetorValue(carburetor, select)` 
 precision the class API gets — and returns a detached readonly selection. The selector is
 required; an optional third argument overrides the structural equality check. Existing
 hook-based components can adopt the store one component at a time, mixed freely with the
-state they still hold in `useState`. Turn
-[`no-react-hooks-in-components`](rules.md#hook-free-components) off while such components remain.
+state they still hold in `useState`. While such components remain, turn
+[`no-react-hooks-in-components`](rules.md#hook-free-components) off; once only the interop reads are left,
+[allow those by mask](rules.md#allowing-the-interop-hooks) instead.
 
 <!-- example:file examples/interop/adopting/InteropCounter.tsx#doc -->
 ```tsx

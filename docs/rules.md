@@ -168,17 +168,52 @@ A component is a function while it only displays its props. When it needs state,
 is an `AntiHookComponent`, which has a method for each. `no-react-hooks-in-components` is `error` in the
 recommended preset: it reports the hooks of `react` and of `@react-carburetor/core/interop`.
 
-A codebase that keeps its hooks and reads stores through the interop entry turns the rule off:
+A hook of another library, such as a router's, has no method that replaces it and is not reported by default.
+
+#### Allowing the interop hooks
+
+Function components that read stores through `@react-carburetor/core/interop` need an exception. The `allow` option
+gives it by mask, and React's own hooks stay reported:
 
 ```json
 {
   "extends": ["./node_modules/@react-carburetor/core/dist/lint/recommended.oxlintrc.json"],
-  "rules": {"carburetor/no-react-hooks-in-components": "off"}
+  "rules": {
+    "carburetor/no-react-hooks-in-components": ["error", {"allow": ["@react-carburetor/core/interop"]}]
+  }
 }
 ```
 
-or silences one file with `// carburetor-disable no-react-hooks-in-components`. A hook of another library, such as a
-router's, has no method that replaces it and is not reported by default.
+In an ESLint flat config, put the same entry after the recommended one:
+
+<!-- example:file examples/api/lint/AllowInterop.js#doc -->
+```js
+import tsParser from '@typescript-eslint/parser';
+import carburetor from '@react-carburetor/core/lint';
+
+export default [
+    {
+        ...carburetor.configs.recommended,
+        files: ['src/**/*.{js,jsx,ts,tsx}'],
+        languageOptions: {parser: tsParser},
+    },
+    {
+        files: ['src/**/*.{js,jsx,ts,tsx}'],
+        rules: {
+            'carburetor/no-react-hooks-in-components': ['error', {allow: ['@react-carburetor/core/interop']}],
+        },
+    },
+];
+```
+
+The exception can be narrower or wider:
+
+| What is allowed | How |
+|---|---|
+| one interop hook | `"allow": ["@react-carburetor/core/interop#useCarburetorValue"]` |
+| the interop hooks, only in the folders at the border | the `allow` entry above inside `overrides`, see below |
+| every hook in one file | `// carburetor-disable no-react-hooks-in-components` in that file |
+| every hook everywhere | `"carburetor/no-react-hooks-in-components": "off"` |
 
 #### Which hooks, and the exceptions
 
@@ -216,7 +251,7 @@ An exception for files rather than hooks is an `overrides` entry, in `.carbureto
     {
       "files": ["src/routes/**"],
       "rules": {
-        "carburetor/no-react-hooks-in-components": ["error", {"modules": ["*"], "allow": ["react-router-dom"]}]
+        "carburetor/no-react-hooks-in-components": ["error", {"allow": ["@react-carburetor/core/interop"]}]
       }
     }
   ]
