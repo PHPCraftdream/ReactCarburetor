@@ -1,4 +1,6 @@
 import {diagnostics} from "../Diagnostics/DiagnosticsInstance";
+import {describeFailure} from "../Diagnostics/Failures/describeFailure";
+import {reportIsolated} from "../Diagnostics/Failures/reportIsolated";
 
 // See DevelopmentFlag.ts: the literal member expression is what bundlers substitute.
 declare const process: {env: {NODE_ENV?: string}};
@@ -7,9 +9,9 @@ declare const process: {env: {NODE_ENV?: string}};
 const reportSettlementFailure = (error: unknown): void => {
     diagnostics.reportFailure(error, 'settlement');
     if (process.env.NODE_ENV !== 'production') {
-        diagnostics.report(
+        reportIsolated(
             'a computation threw while a wave was drained: ' +
-            (error instanceof Error ? error.message : String(error)) +
+            describeFailure(error) +
             '. The remaining deferred computations were settled anyway.'
         );
     }
@@ -26,7 +28,7 @@ const reportDrainOverflow = (): void => {
     );
     diagnostics.reportFailure(error, 'settlement');
     if (process.env.NODE_ENV !== 'production') {
-        diagnostics.report(error.message);
+        reportIsolated(error.message);
     }
 };
 

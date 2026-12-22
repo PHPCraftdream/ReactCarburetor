@@ -4,7 +4,7 @@ import {ICarburetor, TSelector} from "../Models/Store";
 import {IStoreEffect} from "../Models/Tooling";
 import {watchComputed} from "../Derived/watchComputed";
 import {watchSelection} from "../Store/Tracking/Observation/watchSelection";
-import {reportDeliveryFailure} from "../Store/Diagnostics/reportDeliveryFailure";
+import {reportDeliveryFailure} from "../Store/Diagnostics/Failures/reportDeliveryFailure";
 import {diagnostics} from "../Store/Diagnostics/DiagnosticsInstance";
 
 /** Runs one effect may chain by changing the store it follows before the rest are dropped. */

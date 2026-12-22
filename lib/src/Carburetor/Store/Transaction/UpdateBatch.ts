@@ -2,26 +2,16 @@ import {TPath, TPathSet} from "../../Models/Paths";
 import {CARBURETOR_NOTIFY_WRITES, IInternalSubscriptionProtocol} from "../Utils/Models";
 import {updateWave} from "../Scheduling/UpdateWaveInstance";
 import {diagnostics} from "../Diagnostics/DiagnosticsInstance";
+import {describeFailure} from "../Diagnostics/Failures/describeFailure";
+import {reportIsolated} from "../Diagnostics/Failures/reportIsolated";
 
 // See DevelopmentFlag.ts: the literal member expression is what bundlers substitute.
 declare const process: {env: {NODE_ENV?: string}};
 
-const describeFailure = (error: unknown): string => {
-    try {
-        return String(error instanceof Error ? error.message : error);
-    } catch {
-        return 'a value that cannot be printed';
-    }
-};
-
-const reportBatchDiagnostic = (message: string): void => {
-    try { diagnostics.report(message); } catch { /* Diagnostics must not interrupt delivery. */ }
-};
-
 const reportBatchFailure = (error: unknown): void => {
     diagnostics.reportFailure(error, 'transaction');
     if (process.env.NODE_ENV !== 'production') {
-        reportBatchDiagnostic(
+        reportIsolated(
             'a carburetor threw while a transaction was being delivered: ' + describeFailure(error) +
             '. The other carburetors in the batch were notified anyway.'
         );
@@ -36,7 +26,7 @@ const MAX_GENERATED_EVENT_ROUNDS = 1000;
 const reportBatchOverflow = (message: string): void => {
     diagnostics.reportFailure(new Error(message), 'transaction');
     if (process.env.NODE_ENV !== 'production') {
-        reportBatchDiagnostic(message);
+        reportIsolated(message);
     }
 };
 

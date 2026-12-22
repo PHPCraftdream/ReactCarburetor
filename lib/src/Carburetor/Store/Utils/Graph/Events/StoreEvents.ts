@@ -1,5 +1,5 @@
 import {TDisposer} from "../../../../Models/Base";
-import {reportDeliveryFailure} from "../../../Diagnostics/reportDeliveryFailure";
+import {reportDeliveryFailure} from "../../../Diagnostics/Failures/reportDeliveryFailure";
 import {noop} from "./noop";
 
 interface IEventListener {
@@ -46,7 +46,7 @@ export class StoreEvents<TEvents extends object> {
         return (): void => records.forEach(record => {
             if (this.disposed || !record.active) return;
             try { record.callback(payload as never); } catch (error: unknown) {
-                try { reportDeliveryFailure(error); } catch {}
+                reportDeliveryFailure(error);
             }
         });
     }

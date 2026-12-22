@@ -149,7 +149,7 @@ describe('UpdateBatch', () => {
         expect(handled[0][0]).toBe(unprintable);
         expect(handled[1][0]).toBe(second);
         expect(reports).toHaveLength(2);
-        expect(reports[0]).toContain('a value that cannot be printed');
+        expect(reports[0]).toContain('[object Object]');
         expect(reports[1]).toContain('second failure');
         expect(healthy).toBe(1);
     });

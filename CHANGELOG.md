@@ -10,11 +10,12 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - `ResourceCache.setAnswer(args, data)` installs an answer the caller already has, such as what a save returned, as a
-  fresh Success. A request in flight for the entry is cancelled and its awaiters resolve. Given a function, it builds
-  the answer from the current one: `setAnswer(['all'], list => list?.map(replaceSaved))`.
+  fresh Success. A request in flight for the entry is cancelled and its awaiters resolve.
+  `ResourceCache.updateAnswer(args, previous => next)` builds the answer from the current one:
+  `updateAnswer(['all'], list => list?.map(replaceSaved))`; returning `undefined` changes nothing.
 - `ResourceCache.invalidateWhere((key, entry) => boolean)` marks the matching entries stale in one publication.
 - `keyedComputed((read, key) => ...)` returns one shared `Computed` per string or number key. A key nobody uses is
-  collected. `carburetor/no-computed-get-in-computed` checks its body too.
+  left to the garbage collector. `carburetor/no-computed-get-in-computed` checks its body too.
 - `carburetor/no-computed-in-render` (`error` in the recommended preset): a `computed` or `keyedComputed` created while
   a component renders is a new value every time, so nothing is memoized and the component resubscribes.
 - `carburetor/no-props-in-computed` (`error` in the recommended preset): `this.props` or `this.state` in a computed body
@@ -50,6 +51,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A component that binds its render in the constructor (`this.render = this.render.bind(this)`), or assigns one that
   calls the previous, kept no subscriptions from it and never updated.
+- A thrown value that has no text form (`throw Object.create(null)`, an error whose `message` getter throws) no longer
+  breaks the report about it. Thrown by an effect cleanup, it hid the failures after it and threw a `TypeError` into
+  the update or unmount. In development builds a write whose subscriber, event listener or computed threw it failed the
+  same way, and so did `persist()` on a failed restore. A `console.error` that throws is contained there too.
 
 ## [0.4.0] - 2026-12-07
 

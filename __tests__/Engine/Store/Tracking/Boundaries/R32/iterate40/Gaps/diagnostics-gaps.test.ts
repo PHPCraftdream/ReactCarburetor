@@ -1,7 +1,7 @@
 import {Carburetor, diagnostics} from '@/Carburetor';
 import {action} from '@/Carburetor/Store/Diagnostics/Internal/Action/action';
 import {storeLifecycle} from '@/Carburetor/Store/Diagnostics/Internal/StoreLifecycle';
-import {reportDeliveryFailure} from '@/Carburetor/Store/Diagnostics/reportDeliveryFailure';
+import {reportDeliveryFailure} from '@/Carburetor/Store/Diagnostics/Failures/reportDeliveryFailure';
 import {deliveryCallback} from '@/Carburetor/Store/Diagnostics/Internal/scheduleTrace';
 
 describe('action', () => {

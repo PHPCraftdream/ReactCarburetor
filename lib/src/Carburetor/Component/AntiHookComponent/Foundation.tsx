@@ -6,6 +6,7 @@ import * as React from "react";
 import {TEffect, TEffectCleanup, TEffectDeps} from "../../Models/Base";
 import {ICarburetorSubscription} from "../../Models/Store";
 import {getUid} from "../../Store/Utils/getUid";
+import {describeFailure} from "../../Store/Diagnostics/Failures/describeFailure";
 import {
     IConnection,
     IRenderAttempt,
@@ -30,10 +31,6 @@ const boundaries = new WeakMap<TRender, TRender>();
  */
 const RENDER_ASSIGNED: unique symbol = Symbol('carburetor.antiHookComponent.renderAssigned');
 const MOUNT_SUPER_SKIPPED: unique symbol = Symbol('carburetor.antiHookComponent.mountSuperSkipped');
-
-/** Formats an unmount-teardown failure the same way Effects.tsx's own describeFailure does. */
-const describeUnmountFailure = (error: unknown): string =>
-    (error instanceof Error ? error.message : String(error));
 
 export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.Component<P, S> {
     /** This component's identity: the id its carburetor subscriptions are keyed and replaced under. */
@@ -289,7 +286,7 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
         } catch (error: unknown) {
             errors.push(error);
             failures.push('the component-wide unUseEffects callback threw while a component ' +
-                'unmounted: ' + describeUnmountFailure(error) + '. The teardown completed anyway.');
+                'unmounted: ' + describeFailure(error) + '. The teardown completed anyway.');
         }
 
         try {
@@ -297,7 +294,7 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
         } catch (error: unknown) {
             errors.push(error);
             failures.push('an effect cleanup threw while a component unmounted: ' +
-                describeUnmountFailure(error) + '. The teardown completed anyway.');
+                describeFailure(error) + '. The teardown completed anyway.');
         }
 
         try {
@@ -305,7 +302,7 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
         } catch (error: unknown) {
             errors.push(error);
             failures.push('releasing subscriptions threw while a component unmounted: ' +
-                describeUnmountFailure(error) + '. The teardown completed anyway.');
+                describeFailure(error) + '. The teardown completed anyway.');
         }
 
         for (let i = 0; i < failures.length; i++) {

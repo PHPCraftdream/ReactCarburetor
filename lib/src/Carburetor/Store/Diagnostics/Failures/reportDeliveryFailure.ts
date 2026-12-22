@@ -1,4 +1,6 @@
-import {diagnostics} from "./DiagnosticsInstance";
+import {diagnostics} from "../DiagnosticsInstance";
+import {describeFailure} from "./describeFailure";
+import {reportIsolated} from "./reportIsolated";
 
 declare const process: {env: {NODE_ENV?: string}};
 
@@ -9,9 +11,9 @@ declare const process: {env: {NODE_ENV?: string}};
 export const reportDeliveryFailure = (error: unknown): void => {
     diagnostics.reportFailure(error, 'delivery');
     if (process.env.NODE_ENV !== 'production') {
-        diagnostics.report(
+        reportIsolated(
             'a subscriber threw while a write was delivered: '
-            + (error instanceof Error ? error.message : String(error))
+            + describeFailure(error)
             + '. The write had already landed, so the remaining subscribers were notified anyway.'
         );
     }

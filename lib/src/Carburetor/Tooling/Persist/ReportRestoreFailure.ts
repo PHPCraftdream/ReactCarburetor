@@ -1,4 +1,5 @@
-import {diagnostics} from "../../Store/Diagnostics/DiagnosticsInstance";
+import {describeFailure} from "../../Store/Diagnostics/Failures/describeFailure";
+import {reportIsolated} from "../../Store/Diagnostics/Failures/reportIsolated";
 import {IS_DEVELOPMENT} from "../../Store/Utils/DevelopmentFlag";
 
 /** Reports a failed restore to onError, or loudly in development when the caller gave none.
@@ -19,9 +20,9 @@ export const reportRestoreFailure = (
         return;
     }
     if (IS_DEVELOPMENT) {
-        diagnostics.report(
+        reportIsolated(
             'persist: stored entry "' + subject + '" could not be restored ('
-            + (error instanceof Error ? error.message : String(error))
+            + describeFailure(error)
             + '); ' + outcome + '. Pass onError to handle restore failures yourself.'
         );
     }

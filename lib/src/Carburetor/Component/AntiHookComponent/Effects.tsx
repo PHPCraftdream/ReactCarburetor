@@ -6,6 +6,8 @@ import {TEffect, TEffectDeps, TDisposer, TReadonly, TStoreEffect} from "../../Mo
 import {IComputed} from "../../Models/Derived";
 import {storeEffect} from "../../Tooling/storeEffect";
 import {diagnostics} from "../../Store/Diagnostics/DiagnosticsInstance";
+import {describeFailure} from "../../Store/Diagnostics/Failures/describeFailure";
+import {reportIsolated} from "../../Store/Diagnostics/Failures/reportIsolated";
 import {AntiHookComponentReads} from "./Reads";
 import {shallowEqual} from "../shallowEqual";
 import {ICarburetor, ICarburetorEvents, TSelector} from "../../Models/Store";
@@ -38,9 +40,6 @@ const OUTSIDE_PASS = 0;
  * @param pass - the pass that returned
  */
 const isDropped = (declared: number, pass: number): boolean => declared !== pass && declared !== OUTSIDE_PASS;
-
-const describeFailure = (error: unknown): string =>
-    (error instanceof Error ? error.message : String(error));
 
 /**
  * Whether a store effect's recorded dependencies are still the ones given: the store form keeps
@@ -108,7 +107,7 @@ export abstract class AntiHookComponentEffects<P = {}, S = {}> extends AntiHookC
     public [C.reportTeardownFailure](failure: string, error?: unknown): void {
         diagnostics.reportFailure(error === undefined ? new Error(failure) : error, 'teardown');
         if (process.env.NODE_ENV !== 'production') {
-            diagnostics.report(failure);
+            reportIsolated(failure);
         }
     }
 

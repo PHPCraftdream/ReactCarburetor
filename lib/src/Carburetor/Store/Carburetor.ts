@@ -33,7 +33,7 @@ import {replayPatchesOnPort} from "./Utils/Graph/replayPatchesOnPort";
 import {getUid} from "./Utils/getUid";
 import {IS_DEVELOPMENT} from "./Utils/DevelopmentFlag";
 import {diagnostics} from "./Diagnostics/DiagnosticsInstance";
-import {reportDeliveryFailure} from "./Diagnostics/reportDeliveryFailure";
+import {reportDeliveryFailure} from "./Diagnostics/Failures/reportDeliveryFailure";
 import {warnIfAsyncMutate} from "./Diagnostics/warnIfAsyncMutate";
 import {
     CARBURETOR_FLUSH, CARBURETOR_EXTEND, CARBURETOR_HAS_DRIFT, CARBURETOR_NOTIFY_WRITES, CARBURETOR_PATHS_SINCE,

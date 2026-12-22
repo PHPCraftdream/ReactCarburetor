@@ -1,36 +1,22 @@
 import {TTimerHandle, TUpdater} from "../../Models/Base";
 import {IUpdateScheduler} from "../../Models/Store";
 import {diagnostics} from "../Diagnostics/DiagnosticsInstance";
+import {describeFailure} from "../Diagnostics/Failures/describeFailure";
+import {reportIsolated} from "../Diagnostics/Failures/reportIsolated";
 
 // See DevelopmentFlag.ts: the literal member expression is what bundlers substitute.
 declare const process: {env: {NODE_ENV?: string}};
 
 const clearEnclosingBatch = (batch: Map<string, TUpdater>): void => batch.clear();
 
-/** Words for a thrown value; never throws, whatever was thrown (a null-prototype object has no string form). */
-const describeFailure = (error: unknown): string => {
-    try {
-        return error instanceof Error ? error.message : String(error);
-    } catch {
-        try {
-            return Object.prototype.toString.call(error);
-        } catch {
-            return 'a value that cannot be printed';
-        }
-    }
-};
-
 /** Reports one isolated failure; reporting is diagnostics, so it must never end a flush. */
 const reportFlushFailure = (error: unknown): void => {
     diagnostics.reportFailure(error, 'update');
-    if (process.env.NODE_ENV === 'production') return;
-    try {
-        diagnostics.report(
+    if (process.env.NODE_ENV !== 'production') {
+        reportIsolated(
             'an updater threw while the throttle flushed: ' + describeFailure(error) +
             '. The remaining updaters in the batch were run anyway.'
         );
-    } catch {
-        // A console that throws must not take the remaining failures, or the next flush, with it.
     }
 };
 

@@ -1,6 +1,7 @@
 import * as React from 'react';
 import {render} from '@testing-library/react';
 import {AntiHookComponent, bind, Carburetor, computed, diagnostics} from "@/Carburetor";
+import {C} from '@/Carburetor/Component/Models/ComponentSymbols';
 import {act} from '../support';
 
 interface IProps {
@@ -254,6 +255,98 @@ describe('<AntiHookComponent /> effects behind a condition', () => {
 
             unmount();
             expect(closed).toEqual(1);
+        } finally {
+            diagnostics.setFailureHandler(undefined);
+            console.error = original;
+        }
+    });
+
+    test.each([['a working', false], ['a broken', true]])(
+        'a cleanup failure without a text form costs no other resource, with %s console',
+        (_name, isConsoleBroken) => {
+            const thrown: unknown[] = [Object.create(null), new Error('second')];
+            const failures: unknown[] = [];
+            const channel = new Channel({value: 0});
+            const seen: number[] = [];
+            let closed = 0;
+
+            class Mixed extends AntiHookComponent<IOpenProps> {
+                @bind protected onPing(value: number): void { seen.push(value); }
+
+                protected useEffects(): void {
+                    if (!this.props.open) return;
+
+                    this.useEffect('a', () => () => { throw thrown[0]; }, []);
+                    this.useEffect('b', () => () => { closed++; throw thrown[1]; }, []);
+                    this.useStoreEffect('c', channel, selectValue, () => () => { closed++; });
+                    this.useEvent(channel, 'ping', this.onPing);
+                }
+
+                render() {
+                    return <div/>;
+                }
+            }
+
+            const original = console.error;
+
+            console.error = () => { if (isConsoleBroken) throw new Error('console is broken'); };
+            diagnostics.setFailureHandler(error => { failures.push(error); });
+
+            try {
+                const {rerender, unmount} = render(<Mixed open/>);
+
+                act(() => { channel.ping(1); });
+                rerender(<Mixed open={false}/>);
+                act(() => { channel.ping(2); });
+
+                expect(closed).toEqual(2);
+                expect(seen).toEqual([1]);
+                expect(failures).toHaveLength(2);
+                expect(failures[0]).toBe(thrown[0]);
+                expect(failures[1]).toBe(thrown[1]);
+
+                // Everything went with the pass: unmount finds nothing to clean up a second time.
+                unmount();
+                expect(closed).toEqual(2);
+                expect(failures).toHaveLength(2);
+            } finally {
+                diagnostics.setFailureHandler(undefined);
+                console.error = original;
+            }
+        }
+    );
+
+    test('replacing and unmounting report every cleanup failure without a text form', () => {
+        const failures: unknown[] = [];
+
+        class Pair extends AntiHookComponent<{label: string}> {
+            protected useEffects(): void {
+                this.useEffect('a', () => () => { throw Object.create(null); }, [this.props.label]);
+                this.useEffect('b', () => () => { throw Object.create(null); }, [this.props.label]);
+            }
+
+            protected unUseEffects(): void { throw Object.create(null); }
+
+            render() {
+                return <div/>;
+            }
+        }
+
+        const original = console.error;
+
+        console.error = () => undefined;
+        diagnostics.setFailureHandler(error => { failures.push(error); });
+
+        try {
+            const instance = new Pair({label: 'one'});
+            const pass = instance as unknown as {props: {label: string}} & Record<symbol, () => void>;
+
+            pass[C.runEffectPass]();
+            pass.props = {label: 'two'};
+            expect(() => pass[C.runEffectPass]()).not.toThrow();
+            expect(failures).toHaveLength(2);
+            expect(() => instance.componentWillUnmount()).not.toThrow();
+            expect(failures).toHaveLength(5);
         } finally {
             diagnostics.setFailureHandler(undefined);
             console.error = original;
