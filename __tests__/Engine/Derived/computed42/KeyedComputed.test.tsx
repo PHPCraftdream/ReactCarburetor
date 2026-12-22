@@ -100,4 +100,43 @@ describe('keyedComputed', () => {
             deref.mockRestore();
         }
     });
+
+    test('a collected value frees its key, unless the key already has a newer one', () => {
+        type TCollected = (held: unknown) => void;
+        const registered: unknown[] = [];
+        let collect: TCollected = () => undefined;
+        const original = globalThis.FinalizationRegistry;
+        const removed = rstest.spyOn(Map.prototype, 'delete');
+
+        /** Keeps the callback, so the test plays the garbage collector. */
+        class Registry {
+            public constructor(callback: TCollected) { collect = callback; }
+            public register(_value: object, held: unknown): void { registered.push(held); }
+        }
+
+        globalThis.FinalizationRegistry = Registry as unknown as typeof FinalizationRegistry;
+
+        try {
+            const kind = keyedComputed((_read, key: string) => key);
+            const first = kind('a');
+            const deref = rstest.spyOn(WeakRef.prototype, 'deref').mockReturnValueOnce(undefined);
+            const second = kind('a');
+
+            deref.mockRestore();
+            expect(second).not.toBe(first);
+            expect(registered).toHaveLength(2);
+
+            // The first value is collected late: the key belongs to the second one by now.
+            collect(registered[0]);
+            expect(kind('a')).toBe(second);
+
+            removed.mockClear();
+            collect(registered[1]);
+            expect(removed).toHaveBeenCalledWith('a');
+            expect(kind('a')).not.toBe(second);
+        } finally {
+            globalThis.FinalizationRegistry = original;
+            removed.mockRestore();
+        }
+    });
 });

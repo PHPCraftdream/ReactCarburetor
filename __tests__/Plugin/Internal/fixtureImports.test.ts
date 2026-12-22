@@ -3,7 +3,8 @@ import path from 'node:path';
 
 const ROOT = process.cwd();
 const FIXTURES = [
-    'examples/wrong/no-memo-over-store-read/MemoOverStoreRead.tsx',
+    'examples/wrong/no-memo-over-store-read/'
+        + 'MemoOverStoreRead.expected.no-memo-over-store-read.no-react-hooks-in-components.x2.tsx',
     'plugin/__fixtures__/function-components.tsx',
 ];
 

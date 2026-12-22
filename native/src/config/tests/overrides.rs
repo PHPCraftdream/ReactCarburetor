@@ -240,3 +240,59 @@ fn explicit_config_load_keeps_its_directory_as_root_and_errors_keep_config_path(
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn an_override_replaces_the_hook_masks_for_the_files_it_names() {
+    let source = "import {useNavigate} from 'react-router-dom';
+import {useId} from 'react';
+function Page() { useNavigate(); return <p id={useId()}/>; }
+";
+    let mut config = parse(concat!(
+        r#"{"rules":{"no-react-hooks-in-components":["error",{"modules":["*"]}]},"overrides":["#,
+        r#"{"files":["src/routes/**"],"rules":{"no-react-hooks-in-components":"#,
+        r#"["error",{"modules":["*"],"allow":["react-router-*"]}]}},"#,
+        r#"{"files":["src/legacy/**"],"rules":{"no-react-hooks-in-components":"off"}}]}"#,
+    ))
+    .unwrap();
+    config.root = std::env::current_dir().unwrap();
+
+    let reported = |file: &str| {
+        let path = config.root.join(file);
+        let policy = config.overrides_for(&path);
+        let severity = policy.severity("no-react-hooks-in-components");
+        let hooks = policy.hook_policy();
+
+        (
+            severity,
+            hooks.reports("react-router-dom", "useNavigate"),
+            hooks.reports("react", "useId"),
+        )
+    };
+
+    assert_eq!(reported("src/Page.tsx"), (Severity::Error, true, true));
+    assert_eq!(
+        reported("src/routes/Page.tsx"),
+        (Severity::Error, false, true)
+    );
+    assert_eq!(reported("src/legacy/Page.tsx").0, Severity::Off);
+
+    let allocator = oxc_allocator::Allocator::default();
+    let parsed = oxc_parser::Parser::new(&allocator, source, oxc_span::SourceType::tsx()).parse();
+    let hooks_in = |file: &str| {
+        let path = config.root.join(file);
+
+        crate::rules::run(
+            &parsed.program,
+            &crate::Source::new(&path, source),
+            &config.overrides_for(&path),
+            false,
+        )
+        .iter()
+        .filter(|diagnostic| diagnostic.rule == "carburetor/no-react-hooks-in-components")
+        .count()
+    };
+
+    assert_eq!(hooks_in("src/Page.tsx"), 2);
+    assert_eq!(hooks_in("src/routes/Page.tsx"), 1);
+    assert_eq!(hooks_in("src/legacy/Page.tsx"), 0);
+}

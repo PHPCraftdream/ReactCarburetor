@@ -198,3 +198,51 @@ fn dispatch_walk_and_semantic_work_is_bounded_and_skips_disabled_rules() {
         assert_eq!(closures::semantic_test_count(), 0);
     }
 }
+
+#[test]
+fn the_component_shape_rules_report_the_same_on_both_dispatch_paths() {
+    // No lowercase `computed(` anywhere: the file-level text filter has to know the keyed factory too.
+    let text = "import {useId} from 'react';
+class Badge extends AntiHookComponent { render() { return <b>{this.props.label}</b>; } }
+class Title extends AntiHookComponent {
+  title = keyedComputed((read, id) => read(todos)[id][this.props.field]);
+  render() { return <b>{this.useComputed(keyedComputed((read, id) => read(todos)[id])(1))}</b>; }
+}
+function Field() { return <input id={useId()}/>; }
+";
+    let expected = [
+        ("carburetor/prefer-function-component", 2),
+        ("carburetor/no-props-in-computed", 4),
+        ("carburetor/no-computed-in-render", 5),
+        ("carburetor/no-react-hooks-in-components", 7),
+    ];
+
+    for shared in [true, false] {
+        let found: Vec<(String, u64)> =
+            serde_json::from_str::<Vec<serde_json::Value>>(&serialized(
+                text,
+                &Config::default(),
+                false,
+                shared,
+            ))
+            .unwrap()
+            .iter()
+            .map(|row| {
+                (
+                    row["rule"].as_str().unwrap().to_string(),
+                    row["line"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+
+        for (rule, line) in expected {
+            let lines: Vec<u64> = found
+                .iter()
+                .filter(|(id, _)| id == rule)
+                .map(|(_, line)| *line)
+                .collect();
+
+            assert_eq!(lines, [line], "{rule}, shared: {shared}");
+        }
+    }
+}

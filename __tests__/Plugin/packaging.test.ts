@@ -27,10 +27,12 @@ describe('packaging the lint rules', () => {
         const {output, status} = run(path.join('node_modules', 'oxlint', 'bin', 'oxlint'), [
             '-c', 'dist/lint/recommended.oxlintrc.json',
             '--format', 'agent',
-            'examples/wrong/no-memo-over-store-read/MemoOverStoreRead.tsx',
-            'examples/wrong/no-capturing-hook-selector/CapturingHookSelector.tsx',
+            'examples/wrong/no-memo-over-store-read',
+            'examples/wrong/no-capturing-hook-selector',
         ]);
-        expect(status).toBe(0);
+        // The two are warnings; the hooks both files call are an error of their own.
+        expect(status).toBe(1);
+        expect(output).toContain('carburetor(no-react-hooks-in-components)');
         expect(output).toContain('carburetor(no-memo-over-store-read)');
         expect(output).toContain('carburetor(no-capturing-hook-selector)');
     });
@@ -85,6 +87,26 @@ describe('packaging the lint rules', () => {
             expect(status).toBe(1);
             expect(locations).toEqual([[4, 21], [9, 5], [14, 16]]);
         }
+    });
+
+    test('ESLint applies the masks of the hook rule and rejects an option it does not have', () => {
+        const eslint = path.join('node_modules', 'eslint', 'bin', 'eslint.js');
+        const args = [
+            '--no-warn-ignored', '--format', 'json',
+            '-c', path.join('__tests__', 'Plugin', 'fixtures', 'hookMasks.config.mjs'),
+            path.join(CONSUMER, 'noHooks.jsx'),
+        ];
+        const masked = run(eslint, args);
+        const results = JSON.parse(masked.output) as {messages: {line: number; column: number}[]}[];
+
+        // useState and use are allowed; React.useRef on line 9 is what is left.
+        expect(masked.status).toBe(1);
+        expect(results.flatMap(result => result.messages.map(message => [message.line, message.column])))
+            .toEqual([[9, 5]]);
+
+        const typo = JSON.stringify({'carburetor/no-react-hooks-in-components': ['error', {module: ['*']}]});
+
+        expect(run(eslint, [...args, '--rule', typo]).status).toBe(2);
     });
 
     test('H31 reports when H29 and H30 are off in an ESLint flat config', () => {

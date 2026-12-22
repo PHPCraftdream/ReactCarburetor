@@ -1,6 +1,6 @@
 import * as React from 'react';
 import {render} from '@testing-library/react';
-import {AntiHookComponent, bind, Carburetor, diagnostics} from "@/Carburetor";
+import {AntiHookComponent, bind, Carburetor, computed, diagnostics} from "@/Carburetor";
 import {act} from '../support';
 
 interface IProps {
@@ -257,5 +257,111 @@ describe('<AntiHookComponent /> effects behind a condition', () => {
 
         unmount();
         expect(calls).toEqual(['close']);
+    });
+
+    test('a pass that throws ends nothing itself, and unmount cleans up once', () => {
+        const calls: string[] = [];
+
+        class Fragile extends AntiHookComponent<IOpenProps> {
+            protected useEffects(): void {
+                if (!this.props.open) throw new Error('pass failed');
+
+                this.useEffect('socket', () => () => { calls.push('close'); }, []);
+            }
+
+            render() {
+                return <div/>;
+            }
+        }
+
+        class Boundary extends React.Component<{children: React.ReactNode}, {failed: boolean}> {
+            public state = {failed: false};
+
+            public static getDerivedStateFromError(): {failed: boolean} {
+                return {failed: true};
+            }
+
+            render() {
+                return this.state.failed ? <i/> : this.props.children;
+            }
+        }
+
+        const original = console.error;
+        console.error = () => undefined;
+
+        try {
+            const {rerender, unmount, container} = render(<Boundary><Fragile open/></Boundary>);
+
+            rerender(<Boundary><Fragile open={false}/></Boundary>);
+            expect(container.querySelector('i')).not.toBeNull();
+            expect(calls).toEqual(['close']);
+
+            unmount();
+            expect(calls).toEqual(['close']);
+        } finally {
+            console.error = original;
+        }
+    });
+
+    test('StrictMode leaves nothing open after the condition turns off', () => {
+        let opened = 0;
+        let closed = 0;
+
+        class Socket extends AntiHookComponent<IOpenProps> {
+            protected useEffects(): void {
+                if (!this.props.open) return;
+
+                this.useEffect('socket', () => {
+                    opened++;
+
+                    return () => { closed++; };
+                }, []);
+            }
+
+            render() {
+                return <div/>;
+            }
+        }
+
+        const view = (open: boolean) => <React.StrictMode><Socket open={open}/></React.StrictMode>;
+        const {rerender, unmount} = render(view(true));
+
+        expect(opened - closed).toEqual(1);
+        rerender(view(false));
+        expect(opened - closed).toEqual(0);
+        rerender(view(true));
+        expect(opened - closed).toEqual(1);
+        unmount();
+        expect(opened - closed).toEqual(0);
+    });
+
+    test('a store effect over a computed follows the condition', () => {
+        const channel = new Channel({value: 1});
+        const doubled = computed(read => read(channel).value * 2);
+        const seen: number[] = [];
+
+        class Watcher extends AntiHookComponent<IOpenProps> {
+            @bind protected onValue(value: number): void { seen.push(value); }
+
+            protected useEffects(): void {
+                if (this.props.open) this.useStoreEffect('doubled', doubled, this.onValue);
+            }
+
+            render() {
+                return <div/>;
+            }
+        }
+
+        const {rerender, unmount} = render(<Watcher open/>);
+
+        act(() => { channel.set(2); });
+        rerender(<Watcher open={false}/>);
+        act(() => { channel.set(3); });
+        expect(seen).toEqual([2, 4]);
+
+        // Declared again, it starts over with the value of now.
+        rerender(<Watcher open/>);
+        expect(seen).toEqual([2, 4, 6]);
+        unmount();
     });
 });

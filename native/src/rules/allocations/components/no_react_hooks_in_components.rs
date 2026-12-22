@@ -359,6 +359,44 @@ function Widget() {
     }
 
     #[test]
+    fn a_foreign_hook_keeps_its_module_and_exported_name() {
+        let source = "import {useQuery as load} from '@tanstack/react-query';
+import type {useGhost} from 'types-only';
+import store, {useDispatch} from 'store';
+const Router = require('react-router-dom');
+const {useParams: params} = Router;
+function Widget({useLater}) {
+    load();
+    Router.useNavigate();
+    params();
+    store.useStore();
+    useDispatch();
+    useLater();
+    useGhost();
+    this.useOwn();
+    return <p/>;
+}";
+        let all = r#"{"modules": ["*"]}"#;
+
+        assert_eq!(lines(&diagnose_options(source, all)), [7, 8, 9, 10, 11]);
+        assert_eq!(
+            lines(&diagnose_options(
+                source,
+                r#"{"modules": ["*"], "allow": ["*#useQuery", "react-router-dom#useParams", "store"]}"#
+            )),
+            [8]
+        );
+        // Alone in the file, a required module is found without an import declaration.
+        assert_eq!(
+            lines(&diagnose_options(
+                "const {useParams} = require('react-router-dom');\nfunction Page() { useParams(); return <p/>; }",
+                r#"{"modules": ["react-router-*"]}"#
+            )),
+            [2]
+        );
+    }
+
+    #[test]
     fn the_message_of_a_foreign_hook_gives_the_mask_that_allows_it() {
         let rows = diagnose_options(FOREIGN, r#"{"modules": ["react-router-dom"]}"#);
 

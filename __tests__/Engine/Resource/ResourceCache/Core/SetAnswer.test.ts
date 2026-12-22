@@ -137,4 +137,49 @@ describe('ResourceCache.setAnswer', () => {
         cache.dispose();
         expect(() => cache.setAnswer(['a'], ann)).toThrow('store has been disposed');
     });
+
+    test('set from the request\'s own Pending publication, it keeps the loader from running', async () => {
+        const {cache, pending} = makeCache();
+
+        cache.subscribe(() => {
+            if (cache.getEntry('a').isPending) cache.setAnswer(['a'], ann);
+        });
+        const failure = await cache.load('a').then(() => undefined, (error: Error) => error.name);
+
+        // The documented answer of a request superseded before its loader started.
+        expect(failure).toEqual('AbortError');
+        expect(pending).toHaveLength(0);
+        expect(cache.getEntry('a')).toMatchObject({isSuccess: true, data: ann});
+    });
+
+    test('a refresh started by a reader of the new answer is not cancelled', async () => {
+        const {cache, pending} = makeCache();
+        const loading = cache.load('a');
+        let isStarted = false;
+        let refreshing: Promise<void> | undefined;
+
+        cache.subscribe(() => {
+            // The refresh publishes too, so the flag goes up before it starts.
+            if (isStarted || !cache.getEntry('a').isSuccess) return;
+            isStarted = true;
+            refreshing = cache.refresh('a');
+        });
+        cache.setAnswer(['a'], ann);
+        await loading;
+
+        expect(pending.map(request => request.signal.aborted)).toEqual([true, false]);
+        pending[1].resolve(bob);
+        await refreshing;
+        expect(cache.getEntry('a').data).toEqual(bob);
+    });
+
+    test('throws when the key function disposes the cache, and stores nothing', () => {
+        const cache: ResourceCache<IUser, [string]> = new ResourceCache<IUser, [string]>(
+            () => Promise.resolve(ann),
+            {key: (id: string) => { cache.dispose(); return id; }}
+        );
+
+        expect(() => cache.setAnswer(['a'], ann)).toThrow('store has been disposed');
+        expect(Object.keys(cache.getData().entries)).toHaveLength(0);
+    });
 });
