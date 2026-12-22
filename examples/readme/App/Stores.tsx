@@ -5,11 +5,11 @@ import {CarburetorProvider, CarburetorScope} from '@react-carburetor/core';
 // #region doc
 'use client';
 
-const createScope = (): CarburetorScope => new CarburetorScope();
+export class Stores extends React.Component<{children: React.ReactNode}> {
+    private readonly scope = new CarburetorScope();
 
-export function Stores({children}: {children: React.ReactNode}) {
-    const [scope] = React.useState(createScope);
-
-    return <CarburetorProvider scope={scope}>{children}</CarburetorProvider>;
+    render() {
+        return <CarburetorProvider scope={this.scope}>{this.props.children}</CarburetorProvider>;
+    }
 }
 // #endregion doc

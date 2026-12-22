@@ -116,7 +116,7 @@ describe('native protocol handshake', () => {
 });
 
 /** The fingerprint of the bridge/binary contract the handshake exists to guard. */
-const EXPECTED_FINGERPRINT = '39fa11b517292ba1d229162819fe46ce';
+const EXPECTED_FINGERPRINT = '8f7669821ee52829cbb5cf149d79ac37';
 
 /** The quoted CLI flag tokens `parse_options` in native/src/main.rs understands. */
 const cliFlags = (main: string): string[] => [
@@ -144,7 +144,7 @@ describe('bridge/binary contract guards', () => {
             protocol,
             'bump PROTOCOL in native/src/main.rs and NATIVE_PROTOCOL in ' +
             'plugin/src/Utils/assertProtocol.mts together',
-        ).toBe('3');
+        ).toBe('4');
         expect(
             expected,
             'bump NATIVE_PROTOCOL in plugin/src/Utils/assertProtocol.mts and PROTOCOL in ' +

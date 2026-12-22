@@ -78,9 +78,10 @@ describe('native lint on documentation examples', () => {
         const files = sourceFiles(examples).filter(file => relative(examples, file).split(sep)[0] !== 'wrong');
         expect(files.length).toBeGreaterThan(0);
         const {result, stdout} = run(files);
-        expect(result.status).toBe(0);
         // A proper example teaches the right pattern: no finding of any severity, warnings included.
+        // Compared before the status, so a failure names the finding.
         expect(parseRun({result, stdout})).toEqual([]);
+        expect(result.status).toBe(0);
     });
 
     test('each wrong example has exactly its expected finding', () => {
