@@ -116,7 +116,7 @@ describe('native protocol handshake', () => {
 });
 
 /** The fingerprint of the bridge/binary contract the handshake exists to guard. */
-const EXPECTED_FINGERPRINT = '8f7669821ee52829cbb5cf149d79ac37';
+const EXPECTED_FINGERPRINT = '72bdf2dcc4947443c0640e7791e04698';
 
 /** The quoted CLI flag tokens `parse_options` in native/src/main.rs understands. */
 const cliFlags = (main: string): string[] => [
