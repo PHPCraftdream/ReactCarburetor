@@ -93,6 +93,17 @@
         },
         {
             "files": [
+                "lib/src/ToDo/Components/Interop/**"
+            ],
+            "rules": {
+                "carburetor/no-react-hooks-in-components": [
+                    "error",
+                    {"allow": ["@react-carburetor/core/interop"]}
+                ]
+            }
+        },
+        {
+            "files": [
                 "examples/**"
             ],
             "rules": {

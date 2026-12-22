@@ -24,31 +24,41 @@ Things worth looking at while clicking around:
 
 ## Where each feature is used
 
+Paths are under `src/ToDo`. Every case has a test in `__tests__/Demo` (the newer ones in `Cases/`, all under
+`StrictMode`), and CI clicks through the built page in Chrome (`perf/ci/smoke/demo.mjs`).
+
 | Feature | Where |
 |---------|-------|
-| `Carburetor`: `update`, `draft`, `preEmit`, `setData` | `ToDo/Carburetors/TodoCarburetor.ts` |
-| `emitSoon` — publishing from inside another store's notification | `ToDo/Carburetors/UndoCarburetor.ts` |
-| `watch(select, onChange)` outside React | `index.tsx` (tab title) |
-| `subscribe` for every write (tooling) | `ToDo/Scope/createTodoScope.ts` (emit status), `ToDo/Carburetors/UndoCarburetor.ts` |
-| `AntiHookComponent.connect` | `TodoItem`, `ListStatus`, `FilterBar`, `Toolbar` |
-| `useCarburetor` | `Components/Footer/EmitStatus.tsx` |
-| `connectSelection` + the props gate | `TodoApp.tsx` → `Components/Header/StatsSummary.tsx` |
-| `computed`, composed computeds, `useComputed` | `ToDo/Derived/TodoViews.ts`, `TodoApp.tsx` |
-| `useEffect` with a cleanup | `TodoApp.tsx` (Ctrl+Z / Ctrl+Y listener) |
-| `@bind` | every component handler |
-| `transaction` across two stores | `Components/Header/Toolbar.tsx` (clear completed + filter reset) |
+| `Carburetor`: `update`, `draft`, `preEmit`, `setData` | `Carburetors/TodoCarburetor.ts` |
+| `@action`: several writes, one publication | `TodoCarburetor.duplicateTodo` |
+| One-off events: `emit`, `on`, `useEvent` | `TodoCarburetor`, `Components/Panels/Toasts.tsx`, `Scope/createTodoScope.ts` |
+| Store timers with `after` | `Carburetors/Features/NotificationCarburetor.ts` |
+| `emitSoon`: publishing from inside another store's notification | `Carburetors/UndoCarburetor.ts`, `Features/TraceCarburetor.ts` |
+| `watch(select, onChange)` outside React | `../index.tsx` (tab title) |
+| `storeEffect` over a computed | `Scope/createTodoScope.ts` |
+| `connect`, `useCarburetor`, `useComputed` | the list, the panels, `Components/Footer/EmitStatus.tsx` |
+| `connectSelection` and the props gate | `TodoApp.tsx` → `Components/Header/StatsSummary.tsx` |
+| `computed`, composed computeds, `keyedComputed` | `Derived/TodoViews.ts` |
+| `useEffect` with a cleanup, `useStoreEffect` | `TodoApp.tsx`, `Components/Panels/SettingsPanel.tsx` |
+| `transaction` across two stores | `Components/Header/Toolbar.tsx` |
 | `ResourceCarburetor`: status, abort, reload | `TodoCarburetor.list`, `Components/Footer/ListStatus.tsx` |
-| `ResourceCache`, `useResource`, `refresh`, `invalidateAll` | `Scope/createDetailsCache.ts`, `Components/List/TodoDetails.tsx` |
-| `CarburetorScope`, `carburetorToken`, `CarburetorProvider`, `ScopedAntiHookComponent` | `ToDo/Scope/`, `index.tsx`, every component |
-| `CarburetorHistory` | `ToDo/Carburetors/UndoCarburetor.ts` |
-| `persist` | `ToDo/Scope/createTodoScope.ts` (the filter, in `localStorage`) |
-| `ComponentUpdateThrottle` | `ToDo/Scope/Tokens/statusToken.ts` |
-| `connectDevTools`, `diagnostics` | `index.tsx`, development only |
-| `waitForUpdate` | `__tests__/Demo/ToolingFeatures.test.tsx` |
-| `deepClone`, `EResourceStatus` | `TodoCarburetor.ts`, `ListStatus.tsx` |
+| Search as you type: cancel and answers from memory | `Components/Panels/SearchPanel.tsx` |
+| `ResourceCache`: `useResource`, `refresh`, `invalidateAll` | `Components/List/TodoDetails.tsx` |
+| `updateAnswer`, `setAnswer` | `TodoDetails.tsx`, `Components/Dialog/NewTodoForm.tsx` |
+| `invalidateWhere`, `clear`, `forget` | `Components/Panels/CachePanel.tsx`, `Scope/createTodoScope.ts` |
+| `suspendResource`, Suspense, an error boundary | `Components/List/TodoNotes.tsx`, `NotesBoundary.tsx` |
+| `CarburetorScope`, tokens whose factories resolve other tokens | `Scope/` |
+| `CarburetorChildScope`: a store that lives as long as a form | `Components/Dialog/` |
+| `CarburetorHistory` | `Carburetors/UndoCarburetor.ts` |
+| `persist`: versions, migrations, `prune`, `previousKeys`, throttle, partitions | `Scope/createTodoScope.ts`, `Carburetors/Features/DraftCarburetor.ts` |
+| Server rendering, `dehydrate`/`hydrate` | `Scope/Ssr/` |
+| The hooks interop, and the lint mask that allows it | `Components/Interop/`, `.oxlintrc.json` |
+| `diagnostics`: failure handler and update tracing | `../index.tsx`, `Components/Panels/TracePanel.tsx` |
+| `ComponentUpdateThrottle` | `Scope/Tokens/statusToken.ts` |
+| `createTestScope`, `createTestClock`, `waitForUpdate` | `__tests__/Demo` |
 
-Not shown on purpose: the hooks interop (`@react-carburetor/core/interop`), `suspend()` (the demo keeps explicit loading states instead of Suspense
-boundaries) and `CarburetorScope.dehydrate()`/`hydrate()`, which only make sense with server
-rendering.
+The fake server panel sets the latency and can fail the next request, so loading, cancel and error
+states are one click away. `npm start` renders on the client; the server rendering in `Scope/Ssr/`
+is exercised by the tests, and `index.tsx` hydrates when the page carries a `todo-state` element.
 
 The rules of the public lint plugin are listed in [lint rules](../docs/rules.md).

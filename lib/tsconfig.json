@@ -18,6 +18,9 @@
     "paths": {
       "@/*": [
         "./src/*"
+      ],
+      "@react-carburetor/core/interop": [
+        "./src/Interop/index.ts"
       ]
     },
     "noEmit": true,

@@ -5,6 +5,7 @@ import path from 'node:path';
 // sources live inside that folder. Without pinning, code imported from lib/src would get a
 // second React instance whose hook dispatcher is always null.
 const rootReact = path.resolve(process.cwd(), 'node_modules', 'react');
+const rootReactDom = path.resolve(process.cwd(), 'node_modules', 'react-dom');
 
 const shared = {
     globals: true,
@@ -29,6 +30,10 @@ const shared = {
             '@react-carburetor/core/testing': path.resolve(process.cwd(), 'lib/src/Testing/index.ts'),
             '@react-carburetor/core/lint': path.resolve(process.cwd(), 'plugin/lint.d.ts'),
             react$: rootReact,
+            // The demo app renders on a server and hydrates: react-dom must be the same copy as react.
+            'react-dom$': path.join(rootReactDom, 'index.js'),
+            'react-dom/client$': path.join(rootReactDom, 'client.js'),
+            'react-dom/server$': path.join(rootReactDom, 'server.js'),
         },
     },
 };

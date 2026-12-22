@@ -1,4 +1,4 @@
-import {computed, Computed, shallowEqual, TComputedReader} from "../../Carburetor/index";
+import {computed, Computed, keyedComputed, shallowEqual, TComputedReader} from "../../Carburetor/index";
 import {FilterCarburetor} from "../Carburetors/FilterCarburetor";
 import {TodoCarburetor} from "../Carburetors/TodoCarburetor";
 import {ETodoFilter} from "../Models/Enums/ETodoFilter";
@@ -18,6 +18,9 @@ export class TodoViews {
     /** A one-line summary, composed from `progress` through the reader. */
     public readonly summary: Computed<string>;
 
+    /** The title of one todo, one shared computed per id, for whoever shows that id. */
+    public readonly titleOf: (id: string) => Computed<string>;
+
     /**
      * Builds the computeds over one scope's stores.
      *
@@ -28,6 +31,7 @@ export class TodoViews {
         this.visibleIds = computed<string[]>(this.computeVisibleIds, {equals: shallowEqual});
         this.progress = computed<number>(this.computeProgress);
         this.summary = computed<string>(this.computeSummary);
+        this.titleOf = keyedComputed<string, string>(this.computeTitle);
     }
 
     /**
@@ -58,6 +62,16 @@ export class TodoViews {
         const total = doneCount + activeCount;
 
         return total === 0 ? 0 : Math.round(doneCount * 100 / total);
+    };
+
+    /**
+     * Reads one item's title alone, so another item's edit does not recompute it.
+     *
+     * @param read - records every path the body touches as a dependency
+     * @param id - the todo asked about
+     */
+    protected computeTitle = (read: TComputedReader, id: string): string => {
+        return read(this.todos).items[id]?.title || 'untitled';
     };
 
     /**

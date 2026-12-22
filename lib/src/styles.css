@@ -9,3 +9,18 @@
         -webkit-font-smoothing: antialiased;
     }
 }
+
+/* The theme is chosen in the settings panel, so `dark:` follows an attribute, not the media query. */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+html[data-theme=dark] {
+    color-scheme: dark;
+}
+
+html[data-theme=light] {
+    color-scheme: light;
+}
+
+html[data-density=compact] .todo-row {
+    padding-block: 0.25rem;
+}

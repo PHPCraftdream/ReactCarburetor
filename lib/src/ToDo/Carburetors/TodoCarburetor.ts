@@ -1,10 +1,10 @@
-import {Carburetor, deepClone, EResourceStatus, ResourceCarburetor} from "../../Carburetor/index";
+import {action, Carburetor, deepClone, EResourceStatus, ResourceCarburetor} from "../../Carburetor/index";
 import {getUid} from "../../Carburetor/Store/Utils/getUid";
 import {ITodo, IToDoClientAPI, ITodoList} from "../API/Models";
 import {getDefaultTodos} from "../API/getDefaultTodos";
-import {TDeleteTodo, TUpdateTodo} from "./Models";
+import {ITodoEvents, TDeleteTodo, TUpdateTodo} from "./Models";
 
-export class TodoCarburetor extends Carburetor<ITodoList> {
+export class TodoCarburetor extends Carburetor<ITodoList, ITodoEvents> {
     /**
      * Set around a single-item write that keeps the derived fields current itself; preEmit
      * consumes it and skips the whole-list pass for that one emit.
@@ -93,11 +93,20 @@ export class TodoCarburetor extends Carburetor<ITodoList> {
     };
 
     /** Adds an empty item at the top of the order. */
-    public createTodo = () => {
+    public createTodo = (): void => {
+        this.addTodo('');
+    };
+
+    /**
+     * Adds an item with a title at the top of the order and announces it.
+     *
+     * @param title - the new item's title
+     */
+    public addTodo = (title: string): string => {
         const todo: ITodo = {
             id: getUid(),
             done: false,
-            title: ''
+            title
         };
 
         this.derivationKeptInline = this.hasStoredCounters();
@@ -111,7 +120,33 @@ export class TodoCarburetor extends Carburetor<ITodoList> {
         } finally {
             this.emitUpdate();
         }
+
+        this.emit('created', {id: todo.id, title});
+
+        return todo.id;
     };
+
+    /**
+     * Puts a copy of an item right after it. Several draft writes, published once: `@action`.
+     *
+     * @param id - the item to copy
+     */
+    @action
+    public duplicateTodo(id: string): void {
+        const source: ITodo | undefined = this.data.items[id];
+
+        if (!source) {
+            return;
+        }
+
+        const copy: ITodo = {id: getUid(), title: source.title, done: source.done};
+        const at = this.data.orderIds.indexOf(id);
+        const draft = this.draft;
+
+        draft.items[copy.id] = copy;
+        draft.orderIds.splice(at + 1, 0, copy.id);
+        this.emit('created', {id: copy.id, title: copy.title});
+    }
 
     /** Removes an item and its place in the order, if the id is there at all. */
     public deleteTodo: TDeleteTodo = (id: string) => {
@@ -119,6 +154,7 @@ export class TodoCarburetor extends Carburetor<ITodoList> {
 
         if (id in items) {
             const wasDone: boolean = items[id].done;
+            const title: string = items[id].title;
             const filterId = (listId: string) => id !== listId;
 
             this.derivationKeptInline = this.hasStoredCounters();
@@ -136,6 +172,8 @@ export class TodoCarburetor extends Carburetor<ITodoList> {
             } finally {
                 this.emitUpdate();
             }
+
+            this.emit('removed', {ids: [id], title});
         }
     };
 
@@ -156,6 +194,8 @@ export class TodoCarburetor extends Carburetor<ITodoList> {
         } finally {
             this.emitUpdate();
         }
+
+        this.emit('completed', {count: open.length});
     };
 
     /** Removes every done todo in one update. */
@@ -176,6 +216,8 @@ export class TodoCarburetor extends Carburetor<ITodoList> {
         } finally {
             this.emitUpdate();
         }
+
+        this.emit('removed', {ids: Array.from(done), title: ''});
     };
 
     /**

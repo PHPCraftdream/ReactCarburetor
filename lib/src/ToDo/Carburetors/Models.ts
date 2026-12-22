@@ -17,3 +17,10 @@ export interface IUndoData {
     canUndo: boolean;
     canRedo: boolean;
 }
+
+/** What happens to the list, announced once; none of it is state. */
+export interface ITodoEvents {
+    created: {id: string; title: string};
+    removed: {ids: string[]; title: string};
+    completed: {count: number};
+}

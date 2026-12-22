@@ -1,5 +1,6 @@
 import * as React from "react";
 import {AntiHookComponent} from "../../../Carburetor/index";
+import {CommitCounter} from "../Shell/CommitCounter";
 import {ITodoStats} from "./Models";
 
 interface IStatsSummaryProps {
@@ -29,13 +30,23 @@ function renderCounter(label: string, value: number, tone: string, testId: strin
  */
 export class StatsSummary extends AntiHookComponent<IStatsSummaryProps> {
     /** Demo instrumentation: how often the gate let this component through. */
-    protected renders: number = 0;
+    private readonly renders = new CommitCounter();
+
+    /** The first commit. */
+    public componentDidMount(): void {
+        super.componentDidMount();
+        this.renders.didMount();
+    }
+
+    /** A committed update. */
+    public componentDidUpdate(prevProps: Readonly<IStatsSummaryProps>): void {
+        super.componentDidUpdate(prevProps);
+        this.renders.didUpdate();
+    }
 
     /** Draws the two counters from the snapshot. */
     public render() {
         const {stats} = this.props;
-
-        this.renders++;
 
         return (
             <div className="flex items-center gap-2">
@@ -52,7 +63,7 @@ export class StatsSummary extends AntiHookComponent<IStatsSummaryProps> {
                     'done-count'
                 )}
                 <span className="font-mono text-[10px] text-slate-300 dark:text-slate-600" data-testid="stats-renders">
-                    {this.renders}
+                    {this.renders.current()}
                 </span>
             </div>
         );

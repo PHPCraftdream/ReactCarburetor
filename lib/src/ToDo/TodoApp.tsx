@@ -9,7 +9,7 @@ import {ProgressBadge} from "./Components/Header/ProgressBadge";
 import {StatsSummary} from "./Components/Header/StatsSummary";
 import {Toolbar} from "./Components/Header/Toolbar";
 import {TodoItem} from "./Components/List/TodoItem";
-import {statusToken} from "./Scope/Tokens/statusToken";
+import {CommitCounter} from "./Components/Shell/CommitCounter";
 import {todoToken} from "./Scope/Tokens/todoToken";
 import {undoToken} from "./Scope/Tokens/undoToken";
 import {viewsToken} from "./Scope/Tokens/viewsToken";
@@ -72,6 +72,21 @@ function renderTodoItem(id: string) {
 export class TodoApp extends ScopedAntiHookComponent {
     /** A detached counters snapshot for the stats child, stable until the counters change. */
     private readonly stats = this.connectSelection(() => this.resolve(todoToken), selectStats);
+
+    /** Demo instrumentation: how often the list itself re-rendered. */
+    private readonly renders = new CommitCounter();
+
+    /** The first commit. */
+    public componentDidMount(): void {
+        super.componentDidMount();
+        this.renders.didMount();
+    }
+
+    /** A committed update. */
+    public componentDidUpdate(prevProps: Readonly<object>): void {
+        super.componentDidUpdate(prevProps);
+        this.renders.didUpdate();
+    }
 
     /** Loads the list once, and listens for undo keys while mounted. */
     protected useEffects(): void {
@@ -181,7 +196,7 @@ export class TodoApp extends ScopedAntiHookComponent {
         return (
             <footer className="flex items-center justify-between gap-3 px-5 py-3 font-mono text-[11px] text-slate-400 dark:text-slate-500">
                 <span data-testid="app-renders">
-                    list renders: {this.resolve(statusToken).printRenderCount()}
+                    list renders: {this.renders.current()}
                 </span>
                 <ListStatus/>
                 <EmitStatus/>

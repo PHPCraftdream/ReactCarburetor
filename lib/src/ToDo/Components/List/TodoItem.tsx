@@ -1,6 +1,7 @@
 import * as React from "react";
 import {ScopedAntiHookComponent, bind} from "../../../Carburetor/index";
 import {todoToken} from "../../Scope/Tokens/todoToken";
+import {CommitCounter} from "../Shell/CommitCounter";
 import {TodoDetails} from "./TodoDetails";
 
 interface ITodoItemProps {
@@ -59,7 +60,7 @@ export class TodoItem extends ScopedAntiHookComponent<ITodoItemProps, ITodoItemS
     private readonly list = this.connect(() => this.resolve(todoToken));
 
     /** Demo instrumentation: makes it visible that exactly this row re-rendered. */
-    protected renders: number = 0;
+    private readonly renders = new CommitCounter();
 
     // @bind keeps these on the prototype and their references stable across renders, so
     // passing them down never defeats the props gate.
@@ -87,10 +88,28 @@ export class TodoItem extends ScopedAntiHookComponent<ITodoItemProps, ITodoItemS
         this.resolve(todoToken).deleteTodo(this.props.id);
     }
 
+    /** Copies this row's todo right after it. */
+    @bind
+    public handleClickDuplicate(): void {
+        this.resolve(todoToken).duplicateTodo(this.props.id);
+    }
+
     /** Shows or hides the server details under the row. */
     @bind
     public handleToggleDetails(): void {
         this.setState({expanded: !this.state.expanded});
+    }
+
+    /** The first commit. */
+    public componentDidMount(): void {
+        super.componentDidMount();
+        this.renders.didMount();
+    }
+
+    /** A committed update. */
+    public componentDidUpdate(prevProps: Readonly<ITodoItemProps>): void {
+        super.componentDidUpdate(prevProps);
+        this.renders.didUpdate();
     }
 
     /** Reads `items.<id>` alone, so editing a neighbour does not re-render this row. */
@@ -103,11 +122,10 @@ export class TodoItem extends ScopedAntiHookComponent<ITodoItemProps, ITodoItemS
         }
 
         const todo = items[id];
-        this.renders++;
 
         return (
             <li className="group transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40" data-testid="todo-item">
-                <div className="flex items-center gap-3 px-5 py-3">
+                <div className="todo-row flex items-center gap-3 px-5 py-3">
                     {this.renderDone(todo.done)}
                     {this.renderTitle(todo.title, todo.done)}
                     {this.renderCounter()}
@@ -170,12 +188,12 @@ export class TodoItem extends ScopedAntiHookComponent<ITodoItemProps, ITodoItemS
                 title="How many times this row has re-rendered"
                 data-testid="todo-renders"
             >
-                {this.renders}
+                {this.renders.current()}
             </span>
         );
     }
 
-    /** The details toggle and the delete button. */
+    /** The details toggle, the copy button and the delete button. */
     protected renderActions() {
         return (
             <>
@@ -188,6 +206,15 @@ export class TodoItem extends ScopedAntiHookComponent<ITodoItemProps, ITodoItemS
                     className="rounded-lg px-1.5 py-1 font-mono text-[11px] text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                 >
                     {this.state.expanded ? '−' : 'i'}
+                </button>
+                <button
+                    type="button"
+                    onClick={this.handleClickDuplicate}
+                    aria-label="Duplicate todo"
+                    data-testid="todo-duplicate"
+                    className="rounded-lg px-1.5 py-1 font-mono text-[11px] text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                    ⧉
                 </button>
                 <button
                     type="button"
