@@ -501,7 +501,6 @@ pub(super) fn run_sequential(
     let function_severity = config.severity(lifecycle::no_function_in_render::RULE);
     let memo_severity = config.severity(data::interop::no_memo_over_store_read::RULE);
     let selector_severity = config.severity(data::interop::no_capturing_hook_selector::RULE);
-    let module_scope = config.module_function_scope();
     let closure_severity = config.severity(allocations::no_closure_in_update::RULE);
     let hoisted_severity = config.severity(allocations::require_hoisted_constant::RULE);
     let transaction_severity = config.severity(boundaries::no_async_transaction::RULE);
@@ -562,7 +561,7 @@ pub(super) fn run_sequential(
                 program,
                 source,
                 shared_semantic.as_ref(),
-                module_scope,
+                config,
                 &bases,
             ),
             _ => dispatch::configured(rule, check, program, source, config, &bases),

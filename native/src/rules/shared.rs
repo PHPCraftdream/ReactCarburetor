@@ -9,7 +9,7 @@ pub(super) fn check_with_shared<'a>(
     program: &'a Program<'a>,
     source: &Source<'_>,
     semantic: Option<&'a oxc_semantic::Semantic<'a>>,
-    module_scope: crate::config::ModuleFunctionScope,
+    config: &Config,
     bases: &'a support::bases::Bases,
 ) -> Vec<Diagnostic> {
     let Some(semantic) = semantic else {
@@ -26,7 +26,7 @@ pub(super) fn check_with_shared<'a>(
                 program,
                 source,
                 semantic,
-                module_scope,
+                config.module_function_scope(),
                 bases,
             )
         }
@@ -62,7 +62,11 @@ pub(super) fn check_with_shared<'a>(
         }
         allocations::no_react_hooks_in_components::RULE => {
             allocations::no_react_hooks_in_components::check_with_semantic(
-                program, source, semantic, bases,
+                program,
+                source,
+                semantic,
+                bases,
+                &config.hook_policy(),
             )
         }
         data::writes::no_store_write_in_render::RULE => {

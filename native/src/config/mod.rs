@@ -436,6 +436,9 @@ fn parse_setting_unchecked(
             if rule == "require-module-function" {
                 validate_module_function_options(map)?;
             }
+            if rule == "no-react-hooks-in-components" {
+                validate_hook_options(map)?;
+            }
             if matches!(
                 rule,
                 "max-render-depth" | "max-render-lines" | "max-folder-files" | "max-folder-dirs"
@@ -474,7 +477,7 @@ fn is_valid_glob(pattern: &str) -> bool {
 }
 
 /// Parses config text. Factored out of [`Config::load`] so tests need no disk.
-fn parse(text: &str) -> Result<Config, ConfigError> {
+pub(crate) fn parse(text: &str) -> Result<Config, ConfigError> {
     let value: serde_json::Value =
         serde_json::from_str(text).map_err(|error| malformed(format!("invalid JSON: {error}")))?;
 
@@ -564,8 +567,7 @@ use bases::parse_bases;
 use bases::parse_overrides;
 #[cfg(test)]
 use bases::{count_override_match, override_match_count, reset_override_match_count};
-use options::validate_max_options;
-use options::validate_module_function_options;
+use options::{validate_hook_options, validate_max_options, validate_module_function_options};
 pub(crate) use options::{DEFAULT_MAX, DEFAULT_RENDER_LINES};
 
 use crate::rules::classes::css::index::ClassIndex;
@@ -575,6 +577,7 @@ pub(crate) use error::malformed;
 pub use error::ConfigError;
 
 pub use options::ModuleFunctionScope;
+pub(crate) use options::{HookPolicy, SAME_FILE};
 use style::{
     validate_max_line_length_options, validate_no_parent_import_options,
     validate_require_tsdoc_options,

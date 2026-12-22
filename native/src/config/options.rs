@@ -1,7 +1,7 @@
-//! The options of `max-render-depth`, `max-render-lines`, `max-folder-files`, `max-folder-dirs` and
-//! `require-module-function`: how deep one render's component tree may grow, how many lines one
-//! render may hold, how many files and subfolders one folder may hold, and where the
-//! module-function rule looks for its finding.
+//! The options of `max-render-depth`, `max-render-lines`, `max-folder-files`, `max-folder-dirs`,
+//! `no-react-hooks-in-components` and `require-module-function`: how deep one render's component tree may grow, how many lines one
+//! render may hold, how many files and subfolders one folder may hold, whose
+//! hooks a component may not call, and where the module-function rule looks for its finding.
 
 use super::{malformed, ConfigError};
 
@@ -178,5 +178,193 @@ pub(super) fn validate_module_function_options(
         Some(_) => Err(malformed(
             "the scope option of require-module-function must be a string",
         )),
+    }
+}
+
+/// The module name masks see for a hook declared in the linted file itself.
+pub(crate) const SAME_FILE: &str = ".";
+
+/// The modules whose hooks have a counterpart in `AntiHookComponent`.
+const DEFAULT_HOOK_MODULES: [&str; 2] = ["react", "@react-carburetor/core/interop"];
+
+/// Whose hooks `no-react-hooks-in-components` reports: those of a module one of `modules` matches,
+/// except what one of `allow` matches.
+pub(crate) struct HookPolicy<'c> {
+    modules: Vec<&'c str>,
+    /// Module mask and hook mask.
+    allow: Vec<(&'c str, &'c str)>,
+}
+
+impl Default for HookPolicy<'_> {
+    fn default() -> Self {
+        HookPolicy {
+            modules: DEFAULT_HOOK_MODULES.to_vec(),
+            allow: Vec::new(),
+        }
+    }
+}
+
+impl HookPolicy<'_> {
+    /// Whether the hooks of a module are reported at all, before the exceptions.
+    pub(crate) fn reports_module(&self, module: &str) -> bool {
+        self.modules.iter().any(|mask| mask_matches(mask, module))
+    }
+
+    /// Whether this hook of this module is reported.
+    pub(crate) fn reports(&self, module: &str, hook: &str) -> bool {
+        self.reports_module(module)
+            && !self
+                .allow
+                .iter()
+                .any(|(modules, hooks)| mask_matches(modules, module) && mask_matches(hooks, hook))
+    }
+}
+
+/// Whether a mask, where `*` stands for any run of characters, matches the whole text.
+fn mask_matches(mask: &str, text: &str) -> bool {
+    let Some((head, rest)) = mask.split_once('*') else {
+        return mask == text;
+    };
+    let Some(mut left) = text.strip_prefix(head) else {
+        return false;
+    };
+    let mut parts = rest.split('*').peekable();
+    while let Some(part) = parts.next() {
+        if parts.peek().is_none() {
+            return left.ends_with(part);
+        }
+        let Some(at) = left.find(part) else {
+            return false;
+        };
+        left = &left[at + part.len()..];
+    }
+    true
+}
+
+/// Splits `module#hook`; without a hook part every hook of the module is meant. A leading `#` belongs
+/// to the module: package-internal imports are spelled `#hooks/useTheme`.
+fn split_hook_mask(mask: &str) -> (&str, &str) {
+    match mask.rsplit_once('#') {
+        Some((module, hook)) if !module.is_empty() => (module, hook),
+        _ => (mask, "*"),
+    }
+}
+
+/// The strings of one array option; `None` when the option is absent.
+fn masks<'c>(options: Option<&'c serde_json::Value>, key: &str) -> Option<Vec<&'c str>> {
+    options?
+        .get(key)?
+        .as_array()
+        .map(|masks| masks.iter().filter_map(|mask| mask.as_str()).collect())
+}
+
+impl super::Config {
+    /// `no-react-hooks-in-components`' options; `parse` validated them.
+    pub(crate) fn hook_policy(&self) -> HookPolicy<'_> {
+        let options = self
+            .rules
+            .get("no-react-hooks-in-components")
+            .and_then(|setting| setting.options.as_ref());
+
+        HookPolicy {
+            modules: masks(options, "modules").unwrap_or_else(|| DEFAULT_HOOK_MODULES.to_vec()),
+            allow: masks(options, "allow")
+                .unwrap_or_default()
+                .into_iter()
+                .map(split_hook_mask)
+                .collect(),
+        }
+    }
+}
+
+/// `modules` and `allow`, both arrays of non-empty masks. An unknown key or another shape is a config
+/// error: a typo'd exception would otherwise read as no exception.
+pub(super) fn validate_hook_options(
+    map: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), ConfigError> {
+    for (key, value) in map {
+        if key != "modules" && key != "allow" {
+            return Err(malformed(format!(
+                "unknown option {key:?} for no-react-hooks-in-components: expected \"modules\" or \"allow\""
+            )));
+        }
+
+        let is_mask = |mask: &serde_json::Value| {
+            mask.as_str()
+                .is_some_and(|mask| !mask.is_empty() && !split_hook_mask(mask).1.is_empty())
+        };
+
+        if !value.as_array().is_some_and(|masks| masks.iter().all(is_mask)) {
+            return Err(malformed(format!(
+                "the {key} option of no-react-hooks-in-components must be an array of masks such as {}",
+                if key == "allow" {
+                    "\"react-router-dom#useNavigate\""
+                } else {
+                    "\"@tanstack/*\""
+                }
+            )));
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod hook_tests {
+    use super::super::parse;
+    use super::mask_matches;
+
+    #[test]
+    fn a_mask_matches_the_whole_text() {
+        for (mask, text) in [
+            ("react", "react"),
+            ("*", ""),
+            ("*", "@scope/name/deep"),
+            ("react*", "react-router-dom"),
+            ("*router*", "react-router-dom"),
+            ("use*Query", "useQuery"),
+            ("use*Query", "useInfiniteQuery"),
+            ("a*b*b", "a-b-b"),
+        ] {
+            assert!(mask_matches(mask, text), "{mask} / {text}");
+        }
+        for (mask, text) in [
+            ("react", "react-dom"),
+            ("*react", "react-dom"),
+            ("use*Query", "useQueryClient"),
+            ("a*b*b", "a-b"),
+        ] {
+            assert!(!mask_matches(mask, text), "{mask} / {text}");
+        }
+    }
+
+    #[test]
+    fn a_leading_hash_belongs_to_the_module() {
+        let config = parse(
+            r##"{"rules": {"no-react-hooks-in-components":
+                ["error", {"modules": ["*"], "allow": ["#hooks/*", "#lib/x#useOne"]}]}}"##,
+        )
+        .unwrap();
+        let policy = config.hook_policy();
+
+        assert!(!policy.reports("#hooks/useTheme", "useTheme"));
+        assert!(!policy.reports("#lib/x", "useOne"));
+        assert!(policy.reports("#lib/x", "useTwo"));
+    }
+
+    #[test]
+    fn malformed_options_are_rejected() {
+        for options in [
+            r#"{"module": ["*"]}"#,
+            r#"{"modules": "*"}"#,
+            r#"{"allow": [1]}"#,
+            r#"{"allow": [""]}"#,
+            r#"{"allow": ["react#"]}"#,
+        ] {
+            let config =
+                format!(r#"{{"rules": {{"no-react-hooks-in-components": ["error", {options}]}}}}"#);
+
+            assert!(parse(&config).is_err(), "{options}");
+        }
     }
 }

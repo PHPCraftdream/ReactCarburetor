@@ -178,7 +178,52 @@ A codebase that keeps its hooks and reads stores through the interop entry turns
 ```
 
 or silences one file with `// carburetor-disable no-react-hooks-in-components`. A hook of another library, such as a
-router's, is not reported: read it in a small function component and pass the value down as a prop.
+router's, has no method that replaces it and is not reported by default.
+
+#### Which hooks, and the exceptions
+
+Two options say whose hooks are reported, both as arrays of masks where `*` stands for any characters:
+
+| Option | Default | Mask |
+|---|---|---|
+| `modules` | `["react", "@react-carburetor/core/interop"]` | an import source: `*` for every hook, `@tanstack/*`, `./*`, or `.` for a hook declared in the same file |
+| `allow` | none | `module#hook`, or `module` for all of its hooks: `react#useId`, `react-router*`, `@tanstack/*#use*Query`, `*#useNavigate` |
+
+`allow` wins over `modules`. A list given in `modules` replaces the default one, so name `react` again unless `*`
+covers it. The hook name is the exported one, whatever the import calls it; for a default import it is the local
+name. No hooks anywhere, except two:
+
+```json
+{
+  "rules": {
+    "carburetor/no-react-hooks-in-components": ["error", {
+      "modules": ["*"],
+      "allow": ["react-router-dom#useNavigate", "react#useId"]
+    }]
+  }
+}
+```
+
+An exception for files rather than hooks is an `overrides` entry, in `.carburetorrc.json`, oxlint and ESLint alike:
+
+```json
+{
+  "overrides": [
+    {
+      "files": ["src/legacy/**", "**/*.hooks.tsx"],
+      "rules": {"carburetor/no-react-hooks-in-components": "off"}
+    },
+    {
+      "files": ["src/routes/**"],
+      "rules": {
+        "carburetor/no-react-hooks-in-components": ["error", {"modules": ["*"], "allow": ["react-router-dom"]}]
+      }
+    }
+  ]
+}
+```
+
+The last entry that matches a file wins, and its options replace the earlier ones as a whole.
 
 The rule is also the whole of the `no-hooks` preset (`@react-carburetor/core/lint/no-hooks.oxlintrc.json`, or
 `carburetor.configs['no-hooks']` in ESLint v9+), for a config that does not extend the recommended one:
@@ -202,11 +247,11 @@ export default [
 ];
 ```
 
-`no-react-hooks-in-components` rejects statically resolved `use` and `useX` calls of those two modules in
+`no-react-hooks-in-components` rejects statically resolved `use` and `useX` calls of the covered modules in
 PascalCase components, functions returning JSX, React `memo`/`forwardRef` callbacks, anonymous
 default exports, and recognized component classes. Named and namespace imports, CommonJS
 `require('react')`, destructuring, literal member names and unchanged local aliases retain React
-provenance. Local shadowing, type-only imports and use-prefixed functions from other modules are not reported.
+provenance. Local shadowing, type-only imports and use-prefixed functions from modules `modules` does not cover are not reported.
 Instance methods such as `this.useCarburetor()` are not React hooks.
 
 This rule has no automatic conversion: changing component ownership requires a design decision.
@@ -356,7 +401,8 @@ oxlint's configuration.
 
 Most rules accept severity only: `error`, `warn` or `off`; `require-module-function` also accepts
 the `scope` option (`"all"` or `"classes"`), `max-render-depth`, `max-render-lines`, `max-folder-files` and
-`max-folder-dirs` accept `max` (an integer >= 1), and the house-style rules take the options their sections below describe.
+`max-folder-dirs` accept `max` (an integer >= 1), `no-react-hooks-in-components` accepts `modules` and `allow`
+([masks](#which-hooks-and-the-exceptions)), and the house-style rules take the options their sections below describe.
 Unknown option values, option keys and base-list
 shapes are malformed configuration. Suppress reports with
 `// carburetor-disable-next-line <rule>` or `// carburetor-disable <rule>`; either directive without

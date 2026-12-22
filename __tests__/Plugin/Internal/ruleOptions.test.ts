@@ -104,3 +104,17 @@ describe('no-parent-import through the real host', () => {
         expect(output.split('names no roots').length - 1).toBe(1);
     });
 });
+
+describe('no-react-hooks-in-components through the real host', () => {
+    test('the masks of the rule\'s own entry decide which hooks are reported', () => {
+        const output = runOxlint(path.join('__tests__', 'Plugin', 'fixtures', 'hookMasks.oxlintrc.json'), [
+            path.join('plugin', '__fixtures__', 'function-components.tsx'),
+        ]);
+        const lines = [...output.matchAll(/function-components\.tsx:(\d+):\d+: .*no-react-hooks-in-components/g)]
+            .map(match => Number(match[1]))
+            .sort((left, right) => left - right);
+
+        // useMemo on lines 12 and 23 is allowed; the three interop reads are not.
+        expect(lines).toEqual([9, 13, 22]);
+    });
+});

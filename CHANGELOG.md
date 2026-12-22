@@ -30,7 +30,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   unmount, and a pass that throws ends nothing.
 - `carburetor/no-react-hooks-in-components` is `error` in the recommended preset (was `off`) and also reports the hooks
   of `@react-carburetor/core/interop`: a component that needs a hook is an `AntiHookComponent`. A codebase that keeps
-  its hooks sets the rule to `off`. The `no-hooks` preset still works and is now part of the recommended one.
+  its hooks sets the rule to `off`. Its new options work by mask: `modules` says whose hooks are reported (`["*"]` for
+  all, other libraries' included; off by default) and `allow` exempts some, as in `"react-router-dom#useNavigate"`. The `no-hooks` preset still works and is now part of the recommended one.
 - The bridge/binary protocol is 4, because the three rules above add rule ids to the contract: update
   `@react-carburetor/core` and `@react-carburetor/lint` together.
 - The README keeps installation and the core ideas; its reference part moved to `docs/guide/`.

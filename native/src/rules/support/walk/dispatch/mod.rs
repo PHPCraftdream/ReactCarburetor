@@ -192,7 +192,7 @@ pub(super) fn run(
                 program,
                 source,
                 semantic.as_ref(),
-                module_scope,
+                config,
                 &bases,
             ));
         } else {

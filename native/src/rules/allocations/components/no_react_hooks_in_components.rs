@@ -2,8 +2,8 @@
 //!
 //! A component is a function while it only displays its props, and becomes an `AntiHookComponent` the
 //! moment it needs state, an effect or a store read. The hooks of `react` and of this library's own
-//! interop entry are both reported. A hook of another library is not: nothing says which method would
-//! replace it.
+//! interop entry are reported by default. A hook of another library has no such method, so it is
+//! reported only when the `modules` option covers its module; `allow` exempts hooks by mask.
 
 use oxc_ast::ast::{CallExpression, Expression, FunctionBody, Program, ReturnStatement};
 use oxc_ast::AstKind;
@@ -16,225 +16,8 @@ use crate::rules::support::bases::Bases;
 use crate::rules::support::closures::{build_semantic, is_component_class};
 use crate::{Diagnostic, Source};
 
-use bindings::{is_hook_name, ReactBindings};
-
-/// React import identities: which names came from the react module, resolved by symbol.
-mod bindings {
-    use std::collections::HashMap;
-
-    use oxc_ast::ast::{
-        Argument, BindingPattern, CallExpression, Expression, ImportDeclarationSpecifier,
-        ImportOrExportKind, ModuleExportName, Program, PropertyKey, Statement,
-    };
-    use oxc_ast::AstKind;
-    use oxc_ast_visit::{walk, Visit};
-    use oxc_semantic::{ReferenceFlags, Semantic, SymbolId};
-
-    /// The modules whose hooks have a counterpart in `AntiHookComponent`.
-    const HOOK_MODULES: [&str; 2] = ["react", "@react-carburetor/core/interop"];
-
-    fn is_hook_module(name: &str) -> bool {
-        HOOK_MODULES.contains(&name)
-    }
-
-    /// React reserves `use` and use-prefixed camel-case exports for hook-style functions.
-    pub(super) fn is_hook_name(name: &str) -> bool {
-        name == "use"
-            || name
-                .strip_prefix("use")
-                .and_then(|tail| tail.as_bytes().first())
-                .is_some_and(|first| first.is_ascii_uppercase() || first.is_ascii_digit())
-    }
-
-    #[derive(Clone, Copy)]
-    enum Binding<'a> {
-        Namespace,
-        Named(&'a str),
-    }
-
-    pub(super) struct ReactBindings<'a> {
-        values: HashMap<SymbolId, Binding<'a>>,
-    }
-
-    /// Static `CommonJS` provenance; a locally shadowed require is not the module loader.
-    fn requires_react(call: &CallExpression<'_>, semantic: Option<&Semantic<'_>>) -> bool {
-        let Expression::Identifier(identifier) = call.callee.get_inner_expression() else {
-            return false;
-        };
-        if identifier.name != "require" || call.arguments.len() != 1 {
-            return false;
-        }
-        if !matches!(&call.arguments[0], Argument::StringLiteral(value) if is_hook_module(value.value.as_str())) {
-            return false;
-        }
-        semantic.is_none_or(|semantic| {
-            identifier
-                .reference_id
-                .get()
-                .and_then(|id| semantic.scoping().get_reference(id).symbol_id())
-                .is_none()
-        })
-    }
-
-    struct RequiresReact {
-        found: bool,
-    }
-
-    impl<'a> Visit<'a> for RequiresReact {
-        fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-            self.found |= requires_react(call, None);
-            if !self.found {
-                walk::walk_call_expression(self, call);
-            }
-        }
-    }
-
-    impl<'a> ReactBindings<'a> {
-        /// Parsed module names handle escaped spellings without raw-source heuristics.
-        pub(super) fn has_react_source(program: &Program<'_>) -> bool {
-            if program.body.iter().any(|statement| {
-                matches!(statement,
-            Statement::ImportDeclaration(import) if is_hook_module(import.source.value.as_str())
-                && import.import_kind == ImportOrExportKind::Value)
-            }) {
-                return true;
-            }
-            let mut scan = RequiresReact { found: false };
-            scan.visit_program(program);
-            scan.found
-        }
-
-        /// Keeps symbol identities, so local shadowing never inherits an imported hook's identity.
-        pub(super) fn from_program(program: &'a Program<'a>) -> Self {
-            let mut values = HashMap::new();
-            for statement in &program.body {
-                let Statement::ImportDeclaration(import) = statement else {
-                    continue;
-                };
-                if !is_hook_module(import.source.value.as_str())
-                    || import.import_kind != ImportOrExportKind::Value
-                {
-                    continue;
-                }
-                for specifier in import.specifiers.iter().flatten() {
-                    let (local, binding) = match specifier {
-                        ImportDeclarationSpecifier::ImportSpecifier(specifier) => {
-                            if specifier.import_kind != ImportOrExportKind::Value {
-                                continue;
-                            }
-                            let name = match &specifier.imported {
-                                ModuleExportName::IdentifierName(name) => name.name.as_str(),
-                                ModuleExportName::IdentifierReference(name) => name.name.as_str(),
-                                ModuleExportName::StringLiteral(name) => name.value.as_str(),
-                            };
-                            (&specifier.local, Binding::Named(name))
-                        }
-                        ImportDeclarationSpecifier::ImportDefaultSpecifier(specifier) => {
-                            (&specifier.local, Binding::Namespace)
-                        }
-                        ImportDeclarationSpecifier::ImportNamespaceSpecifier(specifier) => {
-                            (&specifier.local, Binding::Namespace)
-                        }
-                    };
-                    if let Some(symbol) = local.symbol_id.get() {
-                        values.insert(symbol, binding);
-                    }
-                }
-            }
-            Self { values }
-        }
-
-        fn origin(
-            &self,
-            expression: &Expression<'a>,
-            semantic: &Semantic<'a>,
-            depth: usize,
-        ) -> Option<Binding<'a>> {
-            if depth >= 8 {
-                return None;
-            }
-            let next = depth.checked_add(1)?;
-            match expression.get_inner_expression() {
-                Expression::Identifier(identifier) => {
-                    let symbol = identifier
-                        .reference_id
-                        .get()
-                        .and_then(|id| semantic.scoping().get_reference(id).symbol_id())?;
-                    if let Some(binding) = self.values.get(&symbol) {
-                        return Some(*binding);
-                    }
-                    if semantic
-                        .scoping()
-                        .get_resolved_references(symbol)
-                        .any(|reference| reference.flags().contains(ReferenceFlags::Write))
-                    {
-                        return None;
-                    }
-                    let AstKind::VariableDeclarator(declaration) =
-                        semantic.symbol_declaration(symbol).kind()
-                    else {
-                        return None;
-                    };
-                    let value = declaration.init.as_ref()?;
-                    if declaration.id.get_binding_identifier().is_some() {
-                        return self.origin(value, semantic, next);
-                    }
-                    let BindingPattern::ObjectPattern(pattern) = &declaration.id else {
-                        return None;
-                    };
-                    if !matches!(self.origin(value, semantic, next), Some(Binding::Namespace)) {
-                        return None;
-                    }
-                    let property = pattern.properties.iter().find(|property| {
-                        property
-                            .value
-                            .get_binding_identifier()
-                            .and_then(|id| id.symbol_id.get())
-                            == Some(symbol)
-                    })?;
-                    let name = match &property.key {
-                        PropertyKey::StaticIdentifier(name) => name.name.as_str(),
-                        PropertyKey::StringLiteral(name) => name.value.as_str(),
-                        _ => return None,
-                    };
-                    Some(Binding::Named(name))
-                }
-                Expression::StaticMemberExpression(member) => matches!(
-                    self.origin(&member.object, semantic, next),
-                    Some(Binding::Namespace)
-                )
-                .then_some(Binding::Named(member.property.name.as_str())),
-                Expression::ComputedMemberExpression(member) => {
-                    let Expression::StringLiteral(name) = member.expression.get_inner_expression()
-                    else {
-                        return None;
-                    };
-                    matches!(
-                        self.origin(&member.object, semantic, next),
-                        Some(Binding::Namespace)
-                    )
-                    .then_some(Binding::Named(name.value.as_str()))
-                }
-                Expression::CallExpression(call) if requires_react(call, Some(semantic)) => {
-                    Some(Binding::Namespace)
-                }
-                _ => None,
-            }
-        }
-
-        /// Resolves named imports, namespace calls and unmodified same-file forwarding aliases.
-        pub(super) fn call_name(
-            &self,
-            expression: &Expression<'a>,
-            semantic: &Semantic<'a>,
-        ) -> Option<&'a str> {
-            match self.origin(expression, semantic, 0) {
-                Some(Binding::Named(name)) => Some(name),
-                _ => None,
-            }
-        }
-    }
-}
+use super::hook_bindings::{is_hook_name, may_hold_hooks, HookBindings};
+use crate::config::{HookPolicy, SAME_FILE};
 
 /// The rule's public diagnostic id.
 pub const RULE: &str = "carburetor/no-react-hooks-in-components";
@@ -284,7 +67,8 @@ struct Check<'a, 's> {
     source: &'s Source<'s>,
     semantic: &'s Semantic<'a>,
     bases: &'s Bases,
-    bindings: ReactBindings<'a>,
+    bindings: HookBindings<'a>,
+    policy: &'s HookPolicy<'s>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -294,7 +78,7 @@ impl<'a> Check<'a, '_> {
             || class
                 .heritage
                 .as_ref()
-                .and_then(|heritage| self.bindings.call_name(&heritage.expression, self.semantic))
+                .and_then(|heritage| self.bindings.react_export(&heritage.expression, self.semantic))
                 .is_some_and(|name| matches!(name, "Component" | "PureComponent"))
     }
 
@@ -312,7 +96,7 @@ impl<'a> Check<'a, '_> {
                 AstKind::CallExpression(call) => {
                     return self
                         .bindings
-                        .call_name(&call.callee, self.semantic)
+                        .react_export(&call.callee, self.semantic)
                         .is_some_and(|name| matches!(name, "memo" | "forwardRef"));
                 }
                 AstKind::MethodDefinition(_) | AstKind::PropertyDefinition(_) => {
@@ -370,27 +154,53 @@ impl<'a> Check<'a, '_> {
     }
 }
 
+/// What to say about one hook: the class member that replaces it, or how a foreign one is kept out.
+fn message(module: &str, name: &str) -> String {
+    if HookPolicy::default().reports_module(module) {
+        return format!(
+            "{name}() is a hook, and a component that needs one is an AntiHookComponent: \
+             state and @bind methods, this.useCarburetor, this.useComputed and \
+             this.useResource in render, this.useEffect in useEffects. A hooks-first codebase \
+             turns this rule off."
+        );
+    }
+
+    let place = if module == SAME_FILE {
+        "this file".to_string()
+    } else {
+        format!("\"{module}\"")
+    };
+
+    format!(
+        "{name}() of {place} is a hook, and this project keeps hooks out of components. Move what it \
+         does into an AntiHookComponent or a store, or allow it: \"allow\": [\"{module}#{name}\"]."
+    )
+}
+
 impl<'a> Visit<'a> for Check<'a, '_> {
     fn visit_call_expression(&mut self, call: &CallExpression<'a>) {
-        if let Some(name) = self.bindings.call_name(&call.callee, self.semantic) {
-            if is_hook_name(name) && self.in_component(call) {
-                self.diagnostics.push(report(self.source, call.span.start, RULE, format!(
-                    "{name}() is a hook, and a component that needs one is an AntiHookComponent: \
-                     state and @bind methods, this.useCarburetor, this.useComputed and \
-                     this.useResource in render, this.useEffect in useEffects. A hooks-first codebase \
-                     turns this rule off."
-                )));
+        if let Some(origin) = self.bindings.call_origin(&call.callee, self.semantic) {
+            if is_hook_name(origin.name)
+                && self.policy.reports(origin.module, origin.name)
+                && self.in_component(call)
+            {
+                self.diagnostics.push(report(
+                    self.source,
+                    call.span.start,
+                    RULE,
+                    message(origin.module, origin.name),
+                ));
             }
         }
         walk::walk_call_expression(self, call);
     }
 }
 
-/// Runs the rule over one parsed file; one without imports from a hook module has nothing to report.
+/// Runs the rule over one parsed file with its default options.
 pub fn check(program: &Program<'_>, source: &Source<'_>, bases: &Bases) -> Vec<Diagnostic> {
     let semantic = build_semantic(program);
 
-    check_with_semantic(program, source, &semantic, bases)
+    check_with_semantic(program, source, &semantic, bases, &HookPolicy::default())
 }
 
 /// Runs the rule with a semantic pass shared across rules.
@@ -399,16 +209,17 @@ pub(in crate::rules) fn check_with_semantic<'a>(
     source: &Source<'_>,
     semantic: &Semantic<'a>,
     bases: &Bases,
+    policy: &HookPolicy<'_>,
 ) -> Vec<Diagnostic> {
-    if !ReactBindings::has_react_source(program) {
+    if !may_hold_hooks(program, policy) {
         return Vec::new();
     }
-    let bindings = ReactBindings::from_program(program);
     let mut check = Check {
         source,
         semantic,
         bases,
-        bindings,
+        bindings: HookBindings::from_program(program),
+        policy,
         diagnostics: Vec::new(),
     };
     check.visit_program(program);
@@ -465,6 +276,96 @@ mod tests {
         }\n\
         function useTotal() { return read(total); }";
         assert_eq!(lines(&diagnose(source, check)), [3, 4]);
+    }
+
+    /// Runs the rule with the options a config file would give it.
+    fn diagnose_options(source: &str, options: &str) -> Vec<Diagnostic> {
+        let config = crate::config::parse(&format!(
+            r#"{{"rules": {{"no-react-hooks-in-components": ["error", {options}]}}}}"#
+        ))
+        .unwrap();
+        let allocator = oxc_allocator::Allocator::default();
+        let parsed =
+            oxc_parser::Parser::new(&allocator, source, oxc_span::SourceType::tsx()).parse();
+        let semantic = build_semantic(&parsed.program);
+
+        check_with_semantic(
+            &parsed.program,
+            &Source::new(std::path::Path::new("fixture.tsx"), source),
+            &semantic,
+            &Bases::default(),
+            &config.hook_policy(),
+        )
+    }
+
+    const FOREIGN: &str = "import {useNavigate} from 'react-router-dom';
+import useTheme from './hooks/useTheme';
+import {useId} from 'react';
+import * as Query from '@tanstack/react-query';
+function useOwn() { return useTheme(); }
+const useArrow = () => 1;
+function Widget() {
+    useNavigate();
+    useTheme();
+    useId();
+    Query.useQuery({});
+    useOwn();
+    useArrow();
+    return <p/>;
+}";
+
+    #[test]
+    fn a_foreign_hook_is_reported_only_when_its_module_is_covered() {
+        assert_eq!(lines(&diagnose(FOREIGN, check)), [10]);
+        assert_eq!(
+            lines(&diagnose_options(FOREIGN, r#"{"modules": ["*"]}"#)),
+            [8, 9, 10, 11, 12, 13]
+        );
+        assert_eq!(
+            lines(&diagnose_options(FOREIGN, r#"{"modules": ["react", "@tanstack/*"]}"#)),
+            [10, 11]
+        );
+        assert_eq!(
+            lines(&diagnose_options(FOREIGN, r#"{"modules": ["./*"]}"#)),
+            [9]
+        );
+        assert_eq!(
+            lines(&diagnose_options(FOREIGN, r#"{"modules": ["."]}"#)),
+            [12, 13]
+        );
+    }
+
+    #[test]
+    fn allow_exempts_hooks_by_module_and_by_name() {
+        for (allow, expected) in [
+            (r#"["react-router-dom"]"#, vec![9, 10, 11, 12, 13]),
+            (
+                r#"["react-router*#useNavigate", "@tanstack/*#use*Query"]"#,
+                vec![9, 10, 12, 13],
+            ),
+            (r#"["*#useId", "./hooks/*"]"#, vec![8, 11, 12, 13]),
+            (r#"[".#useOwn"]"#, vec![8, 9, 10, 11, 13]),
+            (r#"["*"]"#, vec![]),
+        ] {
+            let options = format!(r#"{{"modules": ["*"], "allow": {allow}}}"#);
+
+            assert_eq!(lines(&diagnose_options(FOREIGN, &options)), expected, "{allow}");
+        }
+
+        assert_eq!(
+            lines(&diagnose_options(FOREIGN, r#"{"allow": ["react#useId"]}"#)),
+            [] as [usize; 0]
+        );
+    }
+
+    #[test]
+    fn the_message_of_a_foreign_hook_gives_the_mask_that_allows_it() {
+        let rows = diagnose_options(FOREIGN, r#"{"modules": ["react-router-dom"]}"#);
+
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0]
+            .message
+            .contains(r#""allow": ["react-router-dom#useNavigate"]"#));
     }
 
     #[test]
