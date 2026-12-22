@@ -5,7 +5,7 @@ What the rules are for, how to install them, and the two ways to run them.
 The engine trades one class of mistake for another. Nothing here forces a re-render you did not ask
 for — and nothing tells you when a write reaches no subscriber, when a component reads state it never
 subscribed to, or when an effect's cleanup is silently dropped. The plugin and native registries each
-contain 59 rules: 33 catalogue rules, `require-hoisted-constant`, `max-render-lines`, three `useStoreEffect` rules
+contain 60 rules: 34 catalogue rules, `require-hoisted-constant`, `max-render-lines`, three `useStoreEffect` rules
 (`no-store-read-in-effect-deps`, `no-inline-store-effect`, `prefer-store-effect`), the
 `no-unrecognized-base` setup check, the optional `no-react-hooks-in-components` policy, six
 house-style rules, two folder-size rules, and eleven opt-in rules for [functional CSS classes](../functional-classes.md)

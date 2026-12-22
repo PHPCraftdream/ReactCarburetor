@@ -100,6 +100,7 @@ pub const DEFAULT_SEVERITIES: &[(&str, Severity)] = &[
     ("prefer-store-effect", Severity::Warn),
     ("require-hoisted-constant", Severity::Warn),
     ("no-parent-import", Severity::Off),
+    ("prefer-function-component", Severity::Warn),
     ("prefer-readonly-array-param", Severity::Off),
     ("no-react-hooks-in-components", Severity::Off),
     ("no-store-write-in-render", Severity::Error),

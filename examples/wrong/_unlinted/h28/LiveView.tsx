@@ -1,12 +1,11 @@
+import {memo} from 'react';
 import {AntiHookComponent, Carburetor} from '@react-carburetor/core';
 
 class Todos extends Carburetor<{items: string[]}> {}
 
-class MemoRow extends AntiHookComponent<{todos: readonly string[]}> {
-    public render() {
-        return <span>{this.props.todos.length}</span>;
-    }
-}
+const MemoRow = memo(function MemoRow({todos}: {todos: readonly string[]}) {
+    return <span>{todos.length}</span>;
+});
 
 export class WrongMemoRow extends AntiHookComponent<{carburetor: Todos}> {
     // #region doc

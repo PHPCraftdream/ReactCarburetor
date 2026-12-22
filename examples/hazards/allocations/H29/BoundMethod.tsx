@@ -1,12 +1,11 @@
+import {memo} from 'react';
 import {AntiHookComponent, Carburetor, bind} from '@react-carburetor/core';
 
 class Todos extends Carburetor<{ids: string[]}> {}
 
-class TodoItem extends AntiHookComponent<{carburetor: Todos; id: string}> {
-    public render() {
-        return null;
-    }
-}
+const TodoItem = memo(function TodoItem(_props: {carburetor: Todos; id: string}) {
+    return null;
+});
 
 export class GoodList extends AntiHookComponent<{orderIds: string[]; carburetor: Todos}> {
     // #region doc

@@ -1,6 +1,6 @@
 // #region suspend
 import {AntiHookComponent, IResourceCarburetorOptions, IResourceData, ResourceCarburetor} from '@react-carburetor/core';
-import {Component, ReactNode, Suspense, type JSX} from 'react';
+import {Component, memo, ReactNode, Suspense, type JSX} from 'react';
 import {fetchConfig} from '../endpoints/config';
 
 interface Config {
@@ -37,17 +37,15 @@ export class ConfigView extends AntiHookComponent {
     }
 }
 
-export class ConfigShell extends AntiHookComponent {
-    render(): JSX.Element {
-        return (
-            <ConfigErrorBoundary>
-                <Suspense fallback={<span className="spinner">Loading…</span>}>
-                    <ConfigView />
-                </Suspense>
-            </ConfigErrorBoundary>
-        );
-    }
-}
+export const ConfigShell = memo(function ConfigShell(): JSX.Element {
+    return (
+        <ConfigErrorBoundary>
+            <Suspense fallback={<span className="spinner">Loading…</span>}>
+                <ConfigView />
+            </Suspense>
+        </ConfigErrorBoundary>
+    );
+});
 
 export const describeResourceState = (view: IResourceData<Config>): string =>
     view.isSuccess ? view.data?.theme ?? '' : '';

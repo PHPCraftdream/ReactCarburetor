@@ -32,7 +32,7 @@ type Check = fn(&Program<'_>, &Source<'_>, &support::bases::Bases) -> Vec<Diagno
 
 /// Every rule, by the id it reports under. Adding a rule is adding a row; the severity table in
 /// `config.rs` decides whether the row runs at all.
-const REGISTRY: [(&str, Check, bool); 47] = [
+const REGISTRY: [(&str, Check, bool); 48] = [
     (
         classes::require_function_class::RULE,
         classes::require_function_class::check,
@@ -91,6 +91,11 @@ const REGISTRY: [(&str, Check, bool); 47] = [
     (
         lifecycle::no_function_in_render::RULE,
         lifecycle::no_function_in_render::check,
+        true,
+    ),
+    (
+        allocations::prefer_function_component::RULE,
+        allocations::prefer_function_component::check,
         true,
     ),
     (

@@ -1,10 +1,9 @@
+import {memo} from 'react';
 import {AntiHookComponent, bind} from '@react-carburetor/core';
 
-class TodoRow extends AntiHookComponent<{onToggle(): void}> {
-    public render() {
-        return <button onClick={this.props.onToggle}>toggle</button>;
-    }
-}
+const TodoRow = memo(function TodoRow({onToggle}: {onToggle: () => void}) {
+    return <button onClick={onToggle}>toggle</button>;
+});
 
 // #region doc
 class Parent extends AntiHookComponent {

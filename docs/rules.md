@@ -5,12 +5,12 @@ name; [hazards.md](hazards.md) is the same material organised by mistake, with t
 triggers each one, why it is silent at runtime, and where the rule can be wrong.
 
 The recommended rules protect carburetor logic and allocation hygiene. The separately enabled
-`no-hooks` preset adds a component-architecture policy. The plugin registry contains **59 rules**:
-33 catalogue rules, `require-hoisted-constant`, `max-render-lines`, three `useStoreEffect` rules (`no-store-read-in-effect-deps`,
+`no-hooks` preset adds a component-architecture policy. The plugin registry contains **60 rules**:
+34 catalogue rules, `require-hoisted-constant`, `max-render-lines`, three `useStoreEffect` rules (`no-store-read-in-effect-deps`,
 `no-inline-store-effect`, `prefer-store-effect`), the `no-unrecognized-base` setup check, the
 optional `no-react-hooks-in-components` policy, six house-style rules, two
 [folder-size rules](#folder-size-rules-optional-off-by-default), and eleven opt-in
-[functional-class rules](#functional-classes). The native registries also have 59 entries: 47 over
+[functional-class rules](#functional-classes). The native registries also have 60 entries: 48 over
 TypeScript, ten over stylesheets and two over folders. `no-module-level-store` and `one-export-per-file` are off in
 recommended configuration; the functional-class rules are off until a `classes` section turns them on.
 
@@ -226,6 +226,7 @@ until your project changes shape.
 | `require-blank-line-before-tsdoc` | off | A declaration whose TSDoc block has code right above it, with no blank line; house style, opt-in | — |
 | `no-blank-line-after-tsdoc` | off | A blank line between a TSDoc block and the declaration it documents; house style, opt-in | — |
 | `no-parent-import` | off | An import reaching up out of its directory instead of through the configured alias; house style, opt-in | — |
+| `prefer-function-component` | warn | An `AntiHookComponent` whose only member is a `render` that displays `this.props`; a function in `memo` costs less | [H40](hazards.md) |
 | `prefer-readonly-array-param` | off | Non-mutating array parameters; opt-in syntactic heuristic | [H37](hazards.md) |
 | `require-tsdoc` | off | A function, method or function-valued member without a short TSDoc block; house style, opt-in | — |
 | `tsdoc-blank-line-before-tags` | off | A missing blank line between a TSDoc description and its first block tag; house style, opt-in | — |

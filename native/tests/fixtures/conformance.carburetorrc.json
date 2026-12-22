@@ -7,6 +7,7 @@
     "carburetor/no-computed-get-in-computed": "error",
     "carburetor/no-computed-get-in-render": "error",
     "carburetor/no-computed-in-render": "error",
+    "carburetor/prefer-function-component": "error",
     "carburetor/no-props-in-computed": "error",
     "carburetor/no-direct-data-write": "error",
     "carburetor/no-duplicate-effect-name": "error",

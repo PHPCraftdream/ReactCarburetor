@@ -65,6 +65,13 @@ export class DedupCells extends AntiHookComponent {
     }
 }
 
+// prefer-function-component
+export class Badge extends AntiHookComponent<{label: string}> {
+    public render() {
+        return <span>{this.props.label}</span>;
+    }
+}
+
 // require-module-function with the default scope: a nested function in a plain module function
 // that uses nothing from the function it sits in belongs at module level.
 export function allocationHeading(): () => string {

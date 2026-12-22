@@ -379,6 +379,7 @@ describe('lint plugin in the oxlint host', () => {
         expect(countOccurrences(output, 'carburetor(require-method-for-closure)')).toEqual(2);
         // H31 only fires on the per-item handler (26:68); the arrow spots it shares with H29 stay deduplicated.
         expect(countOccurrences(output, 'carburetor(no-function-in-render)')).toEqual(1);
+        expect(countOccurrences(output, 'carburetor(prefer-function-component)')).toEqual(1);
     });
 
     test('H31 reports when H29 and H30 are off', () => {

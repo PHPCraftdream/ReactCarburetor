@@ -2,6 +2,14 @@
 
 Reading stores in render, passing data to children, handlers and effects.
 
+## When a component needs the class
+
+Write a component that only displays its props as a function, wrapped in `memo` so it keeps skipping renders
+with equal props. Extend `AntiHookComponent` when the component reads a store, holds state, declares effects or
+hands `@bind` handlers to its children. The rule
+[`prefer-function-component`](../hazards.md#h40--a-component-class-that-only-displays-its-props) points out the
+classes that need not be one.
+
 ## A persistent connection: `connect()`
 
 Read a store in render with `this.useCarburetor(store)` — it works for every store and every

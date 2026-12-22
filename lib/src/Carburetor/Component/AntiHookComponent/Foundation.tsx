@@ -43,7 +43,11 @@ export abstract class AntiHookComponentFoundation<P = {}, S = {}> extends React.
      * Absent until the first `useEffect` call: a component that declares no effects never
      * allocates this dictionary.
      */
-    public [C.effects]: IDict<{deps: TEffectDeps; cleanup: TEffectCleanup | undefined; pass: number}> | undefined = undefined;
+    public [C.effects]: IDict<{
+        deps: TEffectDeps;
+        cleanup: TEffectCleanup | undefined;
+        pass: number;
+    }> | undefined = undefined;
 
     /**
      * Carburetors read through `useCarburetor`/`useComputed`/`useResource`: one dependency slot

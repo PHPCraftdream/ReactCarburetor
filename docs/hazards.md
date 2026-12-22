@@ -92,6 +92,7 @@ arbitrary inheritance chains. Custom component classes should directly inherit
 | H30 | `require-module-function` | allocations | warn | no |
 | H31 | `no-function-in-render` | allocations | warn | no |
 | H32 | `no-closure-in-update` | allocations | warn | no |
+| H40 | `prefer-function-component` | allocations | warn | no |
 | H33 | `no-memo-over-store-read` | allocations | warn | no |
 | H34 | `no-capturing-hook-selector` | allocations | warn | no |
 | H35 | `max-render-depth` | lifecycle | warn | no |
@@ -106,14 +107,14 @@ All four syntactic forms of a change count wherever a rule looks for one: `x.y =
 `delete x.y`, and an in-place array method (`push`, `splice`, `sort`, …). A rule that handled only
 assignment would miss three quarters of the hazard.
 
-**33 catalogue rules are implemented**, covering H1–H23, H26 and H29–H39: reads (H1–H5, H38, H39), writes
+**34 catalogue rules are implemented**, covering H1–H23, H26 and H29–H40: reads (H1–H5, H38, H39), writes
 (H6–H11), lifecycle (H12, H13, H21, H22, H35), effects (H14–H16), boundaries (H17–H20, H36) and
-allocations (H29–H34), with H23 and H26 folded into shared rules. H24 and H25 are not implemented;
-H27 is not a rule. The plugin registry totals 59 rules: the 33 catalogue rules, `require-hoisted-constant`,
+allocations (H29–H34, H40), with H23 and H26 folded into shared rules. H24 and H25 are not implemented;
+H27 is not a rule. The plugin registry totals 60 rules: the 34 catalogue rules, `require-hoisted-constant`,
 `max-render-lines`, three `useStoreEffect` rules (`no-store-read-in-effect-deps`, `no-inline-store-effect`,
 `prefer-store-effect`), the `no-unrecognized-base` setup check, optional
 `no-react-hooks-in-components`, six house-style rules, two folder-size rules and eleven opt-in
-[functional-class rules](functional-classes.md); the native registries also total 59, 47 over
+[functional-class rules](functional-classes.md); the native registries also total 60, 48 over
 TypeScript, ten over stylesheets and two over folders.
 `no-module-level-store` and `one-export-per-file` remain off in recommended. Detection lives in
 `native/src/rules/`, tested there with oxc's parser.
@@ -1498,3 +1499,49 @@ For a value one component uses, `connectSelection` also works: its selector runs
 `keyedComputed(...)` call inside a component class. A computed created in render is reported by H38 instead.
 
 **False positives.** A prop that never changes during the life of the component.
+
+### H40 — a component class that only displays its props
+
+**Wrong**
+
+<!-- example:file examples/wrong/prefer-function-component/Badge.tsx#doc -->
+```tsx
+export class Badge extends AntiHookComponent<{label: string}> {
+    render() {
+        return <span className="badge">{this.props.label}</span>;
+    }
+}
+```
+
+**Why it matters.** An `AntiHookComponent` instance carries what it takes to read stores, run effects and
+compare props, and does commit work for it on every update. This component uses only the props comparison,
+and `memo` gives a function the same one. The output is identical either way.
+
+2000 rows showing one prop, `@react-carburetor/core` 0.4.0, React 19 production build in jsdom, median of
+five processes:
+
+| | Mount | New props | Same props | Memory per row |
+|---|---:|---:|---:|---:|
+| `memo` function | 26 ms | 5.7 ms | 1.1 ms | 1.7 KB |
+| `AntiHookComponent` | 42 ms | 13.6 ms | 1.8 ms | 2.7 KB |
+
+For a component rendered once the difference is a few microseconds; it shows in lists.
+
+**Right**
+
+<!-- example:file examples/hazards/allocations/H40/Badge.tsx#doc -->
+```tsx
+export const Badge = memo(function Badge({label}: {label: string}) {
+    return <span className="badge">{label}</span>;
+});
+```
+
+Keep the class once the component reads a store, holds state, declares effects or hands out `@bind` handlers.
+
+**Rule** `prefer-function-component` — **warn**.
+
+**Detection.** A class that directly extends `AntiHookComponent` or `ScopedAntiHookComponent`, whose only member
+is `render`, where `this` appears only as `this.props`, and which calls no method or hook and creates no
+function in `render`. `React.Component` classes are not reported: they cost about what a function does.
+
+**False positives.** A component somebody holds a `ref` to for its instance, or extends.

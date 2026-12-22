@@ -154,6 +154,9 @@ pub(super) fn run(
             data::writes::require_emit_after_draft_write::RULE => Some(Box::new(
                 data::writes::require_emit_after_draft_write::make_rule(source),
             )),
+            allocations::prefer_function_component::RULE => Some(Box::new(
+                allocations::prefer_function_component::make_rule(source),
+            )),
             data::derived::no_computed_in_render::RULE => Some(Box::new(
                 data::derived::no_computed_in_render::make_rule(source),
             )),

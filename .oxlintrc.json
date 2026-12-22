@@ -26,6 +26,7 @@
         "carburetor/no-computed-get-in-computed": "error",
         "carburetor/no-computed-get-in-render": "error",
         "carburetor/no-computed-in-render": "error",
+        "carburetor/prefer-function-component": "warn",
         "carburetor/no-props-in-computed": "error",
         "carburetor/no-direct-data-write": "warn",
         "carburetor/no-duplicate-effect-name": "error",
@@ -88,6 +89,7 @@
                 "carburetor/no-capturing-hook-selector": "off",
                 "carburetor/no-function-in-render": "off",
                 "carburetor/no-closure-in-update": "off",
+                "carburetor/prefer-function-component": "off",
                 "carburetor/require-module-function": "off"
             }
         },
@@ -101,6 +103,7 @@
                 "carburetor/no-capturing-hook-selector": "off",
                 "carburetor/no-function-in-render": "off",
                 "carburetor/no-closure-in-update": "off",
+                "carburetor/prefer-function-component": "off",
                 "carburetor/require-module-function": "off"
             }
         }

@@ -1,6 +1,6 @@
 // #region suspense
 import {AntiHookComponent, ResourceCache} from '@react-carburetor/core';
-import {Component, ReactNode, Suspense, type JSX} from 'react';
+import {Component, memo, ReactNode, Suspense, type JSX} from 'react';
 
 interface Avatar {
     url: string;
@@ -33,17 +33,15 @@ export class AvatarImage extends AntiHookComponent<{userId: string}> {
     }
 }
 
-export class AvatarWithFallback extends AntiHookComponent<{userId: string}> {
-    render(): JSX.Element {
-        return (
-            <AvatarBoundary>
-                <Suspense fallback={<span className="spinner">…</span>}>
-                    <AvatarImage userId={this.props.userId} />
-                </Suspense>
-            </AvatarBoundary>
-        );
-    }
-}
+export const AvatarWithFallback = memo(function AvatarWithFallback({userId}: {userId: string}): JSX.Element {
+    return (
+        <AvatarBoundary>
+            <Suspense fallback={<span className="spinner">…</span>}>
+                <AvatarImage userId={userId} />
+            </Suspense>
+        </AvatarBoundary>
+    );
+});
 
 export const isAvatarError = (view: {isError: boolean}): boolean =>
     view.isError;

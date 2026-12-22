@@ -1,42 +1,36 @@
-import {AntiHookComponent} from '@react-carburetor/core';
+import type {ReactNode} from 'react';
 
-class Vein extends AntiHookComponent {
-    public render() {
-        return <span>vein</span>;
-    }
+interface INodeProps {
+    children?: ReactNode;
 }
 
-class Leaf extends AntiHookComponent {
-    public render() {
-        return <span>leaf</span>;
-    }
+function Vein() {
+    return <span>vein</span>;
 }
 
-class Twig extends AntiHookComponent {
-    public render() {
-        return <Leaf/>;
-    }
+function Leaf({children}: INodeProps) {
+    return <span>leaf{children}</span>;
 }
 
-class Branch extends AntiHookComponent {
-    public render() {
-        return <Twig/>;
-    }
+function Twig({children}: INodeProps) {
+    return <span>twig{children}</span>;
 }
 
-export class DeepTree extends AntiHookComponent {
-    public render() {
-        return (
-            // #region doc
-            <Branch>
-                <Twig>
-                    <Leaf/>
-                    <Leaf>
-                        <Vein/>
-                    </Leaf>
-                </Twig>
-            </Branch>
-            // #endregion doc
-        );
-    }
+function Branch({children}: INodeProps) {
+    return <span>branch{children}</span>;
+}
+
+export function DeepTree() {
+    return (
+        // #region doc
+        <Branch>
+            <Twig>
+                <Leaf/>
+                <Leaf>
+                    <Vein/>
+                </Leaf>
+            </Twig>
+        </Branch>
+        // #endregion doc
+    );
 }

@@ -1,21 +1,17 @@
-import type {JSX} from 'react';
+import {memo, type JSX} from 'react';
 import {AntiHookComponent, Carburetor} from '@react-carburetor/core';
 
 interface ITodoItem {title: string; done: boolean}
 interface ITodoList {orderIds: string[]; activeCount: number; items: Record<string, ITodoItem>}
 interface ITodoProps {carburetor: Carburetor<ITodoList>; id: string}
 
-class TodoItem extends AntiHookComponent<{id: string}> {
-    public render(): null {
-        return null;
-    }
-}
+const TodoItem = memo(function TodoItem(_props: {id: string}): null {
+    return null;
+});
 
-class MemoRow extends AntiHookComponent<{todo: {title: string; done: boolean}}> {
-    public render(): null {
-        return null;
-    }
-}
+const MemoRow = memo(function MemoRow(_props: {todo: {title: string; done: boolean}}): null {
+    return null;
+});
 
 // #region connect
 const renderTodoItem = (id: string): JSX.Element => <TodoItem key={id} id={id} />;

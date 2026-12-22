@@ -1,13 +1,12 @@
+import {memo} from 'react';
 import {AntiHookComponent} from '@react-carburetor/core';
 import {profile} from './Resource';
 
 interface IProfile {name: string}
 
-class ProfileCard extends AntiHookComponent<{profile: IProfile; refreshing: boolean}> {
-    public render(): null {
-        return null;
-    }
-}
+const ProfileCard = memo(function ProfileCard(_props: {profile: IProfile; refreshing: boolean}): null {
+    return null;
+});
 
 export class ProfileView extends AntiHookComponent {
     // #region suspend

@@ -14,6 +14,7 @@ import {oneExportPerFile} from "./Rules/Boundaries/oneExportPerFile.mts";
 import {requireSubscriptionDisposal} from "./Rules/Boundaries/requireSubscriptionDisposal.mts";
 import {noAsyncEffect} from "./Rules/Effects/noAsyncEffect.mts";
 import {noClosureInUpdate} from "./Rules/Allocations/noClosureInUpdate.mts";
+import {preferFunctionComponent} from "./Rules/Allocations/preferFunctionComponent.mts";
 import {requireHoistedConstant} from "./Rules/Allocations/requireHoistedConstant.mts";
 import {noDuplicateEffectName} from "./Rules/Effects/noDuplicateEffectName.mts";
 import {noStoreReadInEffectDeps} from "./Rules/Effects/noStoreReadInEffectDeps.mts";
@@ -81,6 +82,7 @@ const plugin: IPlugin = {
         'require-hoisted-constant': requireHoistedConstant,
         'no-computed-get-in-computed': noComputedGetInComputed,
         'no-computed-in-render': noComputedInRender,
+        'prefer-function-component': preferFunctionComponent,
         'no-props-in-computed': noPropsInComputed,
         'no-computed-get-in-render': noComputedGetInRender,
         'no-capturing-hook-selector': noCapturingHookSelector,

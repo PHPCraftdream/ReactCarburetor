@@ -66,7 +66,9 @@ try {
     const {table, failures} = checkBudgets(sizes, budgets);
 
     console.log(table);
-    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Bundle size\n\n${table}\n`);
+    if (process.env.GITHUB_STEP_SUMMARY) {
+        appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Bundle size\n\n${table}\n`);
+    }
     if (failures.length > 0) {
         console.error(`Bundle size check failed:\n${failures.join('\n')}`);
         process.exitCode = 1;

@@ -17,6 +17,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a component renders is a new value every time, so nothing is memoized and the component resubscribes.
 - `carburetor/no-props-in-computed` (`error` in the recommended preset): `this.props` or `this.state` in a computed body
   is not a dependency, so the value stays the one for the old prop.
+- `carburetor/prefer-function-component` (`warn` in the recommended preset): an `AntiHookComponent` whose only member is a
+  `render` that displays `this.props` costs more than a function in `memo`: in a list of 2000 rows, 1.6 times the mount
+  time, 2.4 times the update time and 1 KB more memory per row.
 
 ### Changed
 
@@ -25,7 +28,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   kept the socket until unmount after `open` turned false, and did not reopen it afterwards. A `useEffects` that
   returns early now ends the effects below the `return`. An effect declared outside `useEffects` still lives until
   unmount, and a pass that throws ends nothing.
-- The bridge/binary protocol is 4, because the two rules above add rule ids to the contract: update
+- The bridge/binary protocol is 4, because the three rules above add rule ids to the contract: update
   `@react-carburetor/core` and `@react-carburetor/lint` together.
 - The README keeps installation and the core ideas; its reference part moved to `docs/guide/`.
 

@@ -1,15 +1,13 @@
-import type {JSX} from 'react';
+import {memo, type JSX} from 'react';
 import {AntiHookComponent, bind} from '@react-carburetor/core';
 
 interface Item {id: string; name: string}
 
 declare const items: Item[];
 
-class ItemRow extends AntiHookComponent<{item: Item; onPick(id: string): void}> {
-    public render() {
-        return <span>{this.props.item.name}</span>;
-    }
-}
+const ItemRow = memo(function ItemRow({item}: {item: Item; onPick(id: string): void}) {
+    return <span>{item.name}</span>;
+});
 
 export class GoodRows extends AntiHookComponent<{onPick(id: string): void}> {
     // #region doc

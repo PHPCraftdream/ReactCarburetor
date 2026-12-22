@@ -74,7 +74,7 @@ failure. `suspend()` never subscribes on its own, so the component also reads a 
 <!-- example:file examples/api/resources/resource-carburetor/suspend.tsx#suspend -->
 ```tsx
 import {AntiHookComponent, IResourceCarburetorOptions, IResourceData, ResourceCarburetor} from '@react-carburetor/core';
-import {Component, ReactNode, Suspense, type JSX} from 'react';
+import {Component, memo, ReactNode, Suspense, type JSX} from 'react';
 import {fetchConfig} from '../endpoints/config';
 
 interface Config {
@@ -111,17 +111,15 @@ export class ConfigView extends AntiHookComponent {
     }
 }
 
-export class ConfigShell extends AntiHookComponent {
-    render(): JSX.Element {
-        return (
-            <ConfigErrorBoundary>
-                <Suspense fallback={<span className="spinner">Loading…</span>}>
-                    <ConfigView />
-                </Suspense>
-            </ConfigErrorBoundary>
-        );
-    }
-}
+export const ConfigShell = memo(function ConfigShell(): JSX.Element {
+    return (
+        <ConfigErrorBoundary>
+            <Suspense fallback={<span className="spinner">Loading…</span>}>
+                <ConfigView />
+            </Suspense>
+        </ConfigErrorBoundary>
+    );
+});
 
 export const describeResourceState = (view: IResourceData<Config>): string =>
     view.isSuccess ? view.data?.theme ?? '' : '';
@@ -196,7 +194,7 @@ actually subscribes and triggers the load.
 <!-- example:file examples/api/resources/resource-cache/suspense.tsx#suspense -->
 ```tsx
 import {AntiHookComponent, ResourceCache} from '@react-carburetor/core';
-import {Component, ReactNode, Suspense, type JSX} from 'react';
+import {Component, memo, ReactNode, Suspense, type JSX} from 'react';
 
 interface Avatar {
     url: string;
@@ -229,17 +227,15 @@ export class AvatarImage extends AntiHookComponent<{userId: string}> {
     }
 }
 
-export class AvatarWithFallback extends AntiHookComponent<{userId: string}> {
-    render(): JSX.Element {
-        return (
-            <AvatarBoundary>
-                <Suspense fallback={<span className="spinner">…</span>}>
-                    <AvatarImage userId={this.props.userId} />
-                </Suspense>
-            </AvatarBoundary>
-        );
-    }
-}
+export const AvatarWithFallback = memo(function AvatarWithFallback({userId}: {userId: string}): JSX.Element {
+    return (
+        <AvatarBoundary>
+            <Suspense fallback={<span className="spinner">…</span>}>
+                <AvatarImage userId={userId} />
+            </Suspense>
+        </AvatarBoundary>
+    );
+});
 
 export const isAvatarError = (view: {isError: boolean}): boolean =>
     view.isError;
