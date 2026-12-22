@@ -56,7 +56,9 @@ export class CarburetorChildScope extends React.Component<ICarburetorChildScopeP
     public render(): React.ReactNode {
         if (this.context === null) throw new Error('CarburetorChildScope requires a parent scope');
         const {scope, parent} = this.state;
-        if (scope === null || parent !== this.context) return null;
+        // A released scope can still be in state: React 18 renders between StrictMode's replayed
+        // unmount and the update of the remount.
+        if (scope === null || parent !== this.context || scope !== this.ownedScope) return null;
         return <CarburetorContext.Provider value={scope}>{this.props.children}</CarburetorContext.Provider>;
     }
 

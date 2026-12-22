@@ -1,7 +1,15 @@
 import * as React from 'react';
-import {render} from '@testing-library/react';
+import {fireEvent, render} from '@testing-library/react';
 import {CarburetorChildScope, CarburetorContext, CarburetorProvider,
     CarburetorScope, ICarburetorToken, carburetorToken} from '@/Carburetor';
+
+const Opened = ({token}: {token: ICarburetorToken<unknown>}): React.ReactElement => {
+    const [open, setOpen] = React.useState(false);
+
+    return open
+        ? <CarburetorChildScope tokens={[token]}><Consumer token={token}/></CarburetorChildScope>
+        : <button onClick={() => setOpen(true)}>open</button>;
+};
 
 const Consumer = ({token}: {token?: ICarburetorToken<unknown>}): null => {
     const scope = React.useContext(CarburetorContext);
@@ -22,6 +30,19 @@ describe('CarburetorChildScope', () => {
         });
         rendered.unmount();
         expect(children).toEqual(['done']);
+    });
+
+    // React 18 flushes a click's effects, StrictMode's replay included, before the render that hands
+    // out the child scope, so the first scope is disposed while it is still in the boundary's state.
+    test('never hands out a disposed scope when a click opens it under StrictMode', () => {
+        const parent = new CarburetorScope();
+        const token = carburetorToken(() => ({}), 'scope-react/opened');
+        const rendered = render(<React.StrictMode><Opened token={token}/></React.StrictMode>, {
+            wrapper: ({children}) => <CarburetorProvider scope={parent}>{children}</CarburetorProvider>,
+        });
+
+        fireEvent.click(rendered.getByRole('button'));
+        rendered.unmount();
     });
 
     test('errors without a parent scope', () => {

@@ -127,6 +127,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A token-less `hydrate()` restores an instance once when another instance's restore creates it; before, the result
   depended on the order of the payload's keys. A payload is let go once restored, and on `dispose()`.
 - An `undo` or `redo` whose rollback check fails keeps the replay's error and returns the entry to where it was.
+- `CarburetorChildScope` never hands its subtree a disposed scope. On React 18 under `StrictMode`, a boundary opened
+  by a click threw `CarburetorScope: scope is disposed` from the first render that read a token.
 
 ## [0.4.0] - 2026-12-07
 
