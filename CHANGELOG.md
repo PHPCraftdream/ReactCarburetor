@@ -5,7 +5,18 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-23
+
+### Upgrading from 0.4
+
+- **Update `@react-carburetor/core` and `@react-carburetor/lint` together.** The protocol between them changed, and
+  the plugin refuses a binary of another version.
+- **Look at `useEffects` that declare something conditionally.** An effect a pass does not declare is now cleaned up at
+  once; before, it stayed until unmount. Code that declared an effect once and then skipped it has to keep declaring it.
+- **Hooks in components are reported as errors by the recommended lint preset**, those of
+  `@react-carburetor/core/interop` included. Allow them with
+  `"carburetor/no-react-hooks-in-components": ["error", {"allow": ["@react-carburetor/core/interop"]}]`, or set the rule
+  to `off`.
 
 ### Added
 
@@ -38,9 +49,9 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - One handler may serve several events or stores in `useEvent`. Before, the second call with the same handler dropped
   the first registration, and only the last event was heard. Outside `useEffects` a handler still has one registration.
 - A component keeps less per instance: the update callback, the view reader and the connection list exist once
-  something uses them, and `render` is wrapped once per class instead of once per instance. In a list of 2000 rows a
-  row that only shows props takes 13% less memory, one with three effects 16% less, one that reads a store 3% less;
-  mount and update times did not change measurably. Because of that
+  something uses them, and `render` is wrapped once per class instead of once per instance. In a list of 2000 rows,
+  against 0.4.0, a row that only shows props takes 12% less memory, one with three effects 14% less, one that reads a
+  store 3% less; mount and update times did not change measurably. Because of that
   `this.render` read off an instance is an ordinary method: bind it before calling it detached.
 - `carburetor/no-react-hooks-in-components` is `error` in the recommended preset (was `off`) and also reports the hooks
   of `@react-carburetor/core/interop`: a component that needs a hook is an `AntiHookComponent`. A codebase that reads
@@ -49,7 +60,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   all, other libraries' included; off by default) and `allow` exempts some, as in `"react-router-dom#useNavigate"`. The `no-hooks` preset still works and is now part of the recommended one.
 - The bridge/binary protocol is 4, because the three rules above add rule ids to the contract: update
   `@react-carburetor/core` and `@react-carburetor/lint` together.
-- The README keeps installation and the core ideas; its reference part moved to `docs/guide/`.
+- The README keeps installation and the core ideas, and shows the rest of the library in one short example each; its
+  reference part moved to `docs/guide/`.
 
 ### Fixed
 
