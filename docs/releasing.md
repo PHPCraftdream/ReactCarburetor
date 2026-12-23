@@ -3,9 +3,14 @@
 Do not publish or change package versions without the maintainer's explicit release
 decision. The first release is `0.1.0`.
 
-State after `0.4.0` (published 2026-12-07, Release run 47824685492, `auth = trusted`): all ten
-packages are on npm at `0.4.0` under `latest`, and the post-publish install passed on every platform.
-The first dry run failed the dependency audit on two advisories published the day before, so the
+State after `0.5.0` (published 2026-12-23, Release run 51261739113, `auth = trusted`): all ten
+packages are on npm at `0.5.0` under `latest`, and the post-publish install passed on every platform.
+The first dry run failed because GitHub never gave the CI run it had started a macOS arm64 runner for
+one job. `ci-retry.yml` did not re-run that job, so it was re-run by hand (`gh run rerun <id> --failed`),
+and the next dry run used the then green CI run.
+
+`0.4.0` (2026-12-07, Release run 47824685492, `auth = trusted`) was the release before.
+Its first dry run failed the dependency audit on two advisories published the day before, so the
 `serde_json` pin moved first. The registry showed `@react-carburetor/core@0.4.0` about 13 minutes
 after the publish step, later than the post-publish check then waited (6 minutes), so its failed jobs
 were re-run once the version appeared; it now waits up to 20 minutes. `0.3.0` (2026-11-17, Release
