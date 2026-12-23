@@ -7,7 +7,7 @@ State after `0.5.0` (published 2026-12-23, Release run 51261739113, `auth = trus
 packages are on npm at `0.5.0` under `latest`, and the post-publish install passed on every platform.
 The first dry run failed because GitHub never gave the CI run it had started a macOS arm64 runner for
 one job. `ci-retry.yml` did not re-run that job, so it was re-run by hand (`gh run rerun <id> --failed`),
-and the next dry run used the then green CI run.
+and the next dry run used the then green CI run. The Release workflow now does this itself.
 
 `0.4.0` (2026-12-07, Release run 47824685492, `auth = trusted`) was the release before.
 Its first dry run failed the dependency audit on two advisories published the day before, so the

@@ -109,7 +109,8 @@ scheduled nightly basis.
 A full-tier run can fail without running any of our code: a hosted runner (macOS arm64 most
 often) is never assigned and the job is cancelled with no steps. `ci-retry.yml` re-runs the
 failed jobs of such a run once. It leaves a run alone as soon as one failed job has started,
-so a real failure stays red.
+so a real failure stays red. It does not start for a run the Release workflow dispatched, so that
+workflow re-runs such jobs itself, twice at most.
 
 ## Reading the fast tier's result
 

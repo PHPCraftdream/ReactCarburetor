@@ -199,6 +199,12 @@ describe('the release workflows', () => {
         expect(release).toContain('gh run watch "$run" --exit-status');
     });
 
+    test('the release re-runs CI jobs that never got a runner, and only those', () => {
+        // ci-retry.yml does not start for a run the release dispatched.
+        expect(release).toContain('gh run rerun "$run" --failed');
+        expect(release).toContain('[ "$failed" -eq 0 ] || [ "$started" -gt 0 ]; then exit 1; fi');
+    });
+
     test('the release accepts only a CI run that built the macOS packages, and asks for one that does', () => {
         // CI builds the macOS legs only on request, and the release publishes what that run built.
         expect(release).toContain('select(.expired | not) | .name');

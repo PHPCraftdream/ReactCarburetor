@@ -79,7 +79,19 @@ jobs:
               exit 1
             fi
             echo "waiting for CI run $run"
-            gh run watch "$run" --exit-status --interval 60
+            # ci-retry.yml does not start for a run this job dispatched, so jobs that never got a runner are
+            # re-run here, twice at most. A run in which any failed job started stays red.
+            for attempt in 1 2 3; do
+              if gh run watch "$run" --exit-status --interval 60; then break; fi
+              counts=$(gh run view "$run" --json jobs --jq '
+                [.jobs[] | select(.conclusion | IN("failure", "cancelled", "timed_out"))]
+                | "\(length) \(map(select((.steps | length) > 0)) | length)"')
+              read -r failed started <<<"$counts"
+              echo "attempt $attempt: failed jobs: $failed, of which started: $started"
+              if [ "$attempt" -eq 3 ] || [ "$failed" -eq 0 ] || [ "$started" -gt 0 ]; then exit 1; fi
+              gh run rerun "$run" --failed
+              sleep 30
+            done
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
