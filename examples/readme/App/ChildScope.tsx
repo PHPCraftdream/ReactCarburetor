@@ -11,6 +11,7 @@ export function createPanel(): {scope: CarburetorScope; dispose: () => void} {
     return {scope, dispose: (): void => root.dispose()};
 }
 
+// #region screen
 /** A screen whose panel lives in a child scope and is disposed when the screen unmounts.
  *
  * @param props - the screen content
@@ -19,3 +20,4 @@ export function createPanel(): {scope: CarburetorScope; dispose: () => void} {
 export function Screen({children}: {children: React.ReactNode}): React.ReactElement {
     return <CarburetorChildScope tokens={[panelToken]}>{children}</CarburetorChildScope>;
 }
+// #endregion screen

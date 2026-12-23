@@ -1,5 +1,5 @@
 // #region counter
-import {Carburetor, action} from '@/Carburetor';
+import {Carburetor, action} from '@react-carburetor/core';
 
 export class Counter extends Carburetor<{value: number}> {
     constructor() { super({value: 0}); }

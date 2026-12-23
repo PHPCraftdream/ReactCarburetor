@@ -8,6 +8,7 @@ import {
     carburetorToken,
 } from '@react-carburetor/core';
 const loadUser = async (id: string): Promise<{name: string}> => ({name: `User ${id}`});
+// #region scoped
 const userToken = carburetorToken(
     () => new ResourceCache(loadUser, {ttl: 30_000}),
     'ssr-example-users',
@@ -20,6 +21,8 @@ class UserScreen extends ScopedAntiHookComponent {
     }
 }
 const tree = (scope: CarburetorScope) => <CarburetorProvider scope={scope}><UserScreen/></CarburetorProvider>;
+// #endregion scoped
+// #region request
 export async function renderRequest() {
     const scope = new CarburetorScope();
     await scope.get(userToken).load('a1');
@@ -32,3 +35,4 @@ export function hydratePage(container: HTMLElement, payload: string) {
     scope.hydrate(JSON.parse(payload) as Record<string, unknown>);
     return hydrateRoot(container, tree(scope));
 }
+// #endregion request

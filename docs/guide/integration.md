@@ -39,8 +39,9 @@ const selectProfileName = (data: {name: string}) => data.name;
 
 const NameBadge = () => {
     const name = useCarburetorValue(profileCarburetor, selectProfileName);
+    const unread = useComputedValue(unreadCount);
 
-    return <span>{name}</span>;
+    return <span>{name} ({unread})</span>;
 };
 ```
 

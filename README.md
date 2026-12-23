@@ -37,7 +37,7 @@ export class Counter extends AntiHookComponent {
 }
 ```
 
-[Install](#install) · [Core ideas](#core-ideas) · [Guide](#guide) · [Trade-offs](#trade-offs) ·
+[Install](#install) · [Core ideas](#core-ideas) · [More by example](#more-by-example) · [Guide](#guide) · [Trade-offs](#trade-offs) ·
 [API reference](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/docs/api-reference.md) · [Examples](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/docs/examples/README.md) · [FAQ](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/docs/faq.md) ·
 [Lint rules](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/docs/rules.md) · [Contributing](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/CONTRIBUTING.md) · [Security](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/SECURITY.md) ·
 [Code of Conduct](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/CODE_OF_CONDUCT.md)
@@ -277,6 +277,426 @@ export class UserBadge extends AntiHookComponent<{id: string}> {
 `this.suspendResource(users, id)` is the Suspense form. Retries with backoff, refetch on focus,
 pagination and normalisation are deliberate non-goals. See [Async resources](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/docs/guide/resources.md).
 
+## More by example
+
+The rest of what an application usually needs, one short example each. The [demo app](#demo) uses all of it
+together, and [the example catalog](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/docs/examples/README.md) covers the whole public API.
+
+### Several writes, one publication
+
+`@action` publishes once when the method returns, however many draft writes it made:
+
+<!-- example:file examples/readme/Interop/CounterAction.ts#counter -->
+```ts
+import {Carburetor, action} from '@react-carburetor/core';
+
+export class Counter extends Carburetor<{value: number}> {
+    constructor() { super({value: 0}); }
+
+    /** Increments the counter twice in one published action. */
+    @action addTwice(): void {
+        this.draft.value++;
+        this.draft.value++;
+    }
+}
+```
+
+`transaction` does the same across stores, so no component renders between the two writes:
+
+<!-- example:file examples/readme/Core/Transaction.ts#transaction -->
+```ts
+transaction(() => {
+    todoCarburetor.createTodo();
+    filterCarburetor.reset();
+});
+```
+
+### A narrow selection for a plain child
+
+`connectSelection` hands a `memo` child a value that keeps its identity until its content changes:
+
+<!-- example:file examples/readme/Core/Connect.tsx#connectSelection -->
+```tsx
+class TodoList extends AntiHookComponent<ITodoProps> {
+    private readonly row = this.connectSelection(
+        () => this.props.carburetor,
+        (data) => ({title: data.items[this.props.id].title, done: data.items[this.props.id].done})
+    );
+
+    render() {
+        return <MemoRow todo={this.row()} />;
+    }
+}
+```
+
+See [Class components](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/docs/guide/components.md).
+
+### One derived value per id
+
+`keyedComputed` gives every reader of an id the same memoized value, and lets it go once nobody reads it:
+
+<!-- example:file examples/readme/Computed/TodoLabel.tsx#keyed -->
+```tsx
+export const todoLabel = keyedComputed((read, id: string) => {
+    const {title, done} = read(todos).items[id];
+
+    return `${done ? '[x]' : '[ ]'} ${title}`;
+});
+
+export class TodoLabel extends AntiHookComponent<{id: string}> {
+    public render() {
+        return <span>{this.useComputed(todoLabel(this.props.id))}</span>;
+    }
+}
+```
+
+### Effects that follow a store
+
+`useStoreEffect` watches a selection itself, so `render` does not have to read it:
+
+<!-- example:file examples/readme/Core/UseEffects.tsx#storeEffect -->
+```tsx
+export class Shell extends AntiHookComponent<IShellProps> {
+    protected useEffects(): void {
+        // Runs after mount with the current theme and again on every change; render never reads it.
+        this.useStoreEffect('theme', this.props.settings, selectTheme, applyTheme);
+    }
+
+    public render() {
+        return null;
+    }
+}
+```
+
+### One-off events and timers
+
+An event is heard once and is not state. A timer started with `after` belongs to its store and ends with it:
+
+<!-- example:file examples/readme/Interop/Notices.tsx#notices -->
+```tsx
+class TodoStore extends Carburetor<{titles: string[]}, {added: {title: string}}> {
+    public add(title: string): void {
+        this.update(addTitle, title);
+        this.emit('added', {title});   // heard once, never stored
+    }
+}
+
+class NoticeStore extends Carburetor<{text: string}> {
+    private cancelHide: TDisposer | undefined;
+
+    public show(text: string): void {
+        this.update(setText, text);
+        this.cancelHide?.();
+        this.cancelHide = this.after(4000, this.hide);   // cancelled when the store is disposed
+    }
+
+    @bind
+    public hide(): void {
+        this.update(setText, '');
+    }
+}
+
+export const todoStore = new TodoStore({titles: []});
+export const noticeStore = new NoticeStore({text: ''});
+
+export class Toast extends AntiHookComponent {
+    protected useEffects(): void {
+        this.useEvent(todoStore, 'added', this.announce);
+    }
+
+    @bind
+    private announce({title}: {title: string}): void {
+        noticeStore.show(`Added ${title}`);
+    }
+
+    public render() {
+        return <p role="status">{this.useCarburetor(noticeStore).text}</p>;
+    }
+}
+```
+
+See [One-off events](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/docs/guide/stores.md#one-off-events).
+
+### After a save
+
+Put the server's answer into the cache instead of asking for it again, and mark what else it changed as stale:
+
+<!-- example:file examples/readme/Resources/SaveUser.ts#save -->
+```ts
+export const users = new ResourceCache<IUser, [string]>(
+    (id, signal) => request(`/api/users/${id}`, {signal})
+);
+export const team = new ResourceCache<IUser[], []>(
+    (signal) => request('/api/team', {signal})
+);
+export const found = new ResourceCache<IUser[], [string, number]>(
+    (query, page, signal) => request(`/api/users?q=${query}&page=${page}`, {signal})
+);
+
+export const renameUser = async (id: string, name: string): Promise<void> => {
+    const saved = await request<IUser>(`/api/users/${id}`, {method: 'PUT', body: JSON.stringify({name})});
+
+    // The server's answer is installed as is: readers show it at once, nothing is requested again.
+    users.setAnswer([id], saved);
+    // A loaded list gets the new row; with no list loaded yet nothing changes.
+    team.updateAnswer([], list => list?.map(user => user.id === id ? saved : user));
+    // Pages that show the user are stale now: one on screen is refetched at once, the others when read.
+    found.invalidateWhere((_key, page) => page.data?.some(user => user.id === id) ?? false);
+};
+```
+
+### Suspense
+
+<!-- example:file examples/readme/Resources/SuspendUser.tsx#suspend -->
+```tsx
+class UserName extends AntiHookComponent<{id: string}> {
+    public render() {
+        // Suspends while loading; a failure goes to the nearest error boundary.
+        return <b>{this.suspendResource(users, this.props.id).name}</b>;
+    }
+}
+
+export const UserCard = ({id}: {id: string}) => (
+    <Suspense fallback={<i>Loading…</i>}>
+        <UserName id={id}/>
+    </Suspense>
+);
+```
+
+### Search as you type
+
+A `ResourceCarburetor` holds one answer at a time, so a new query replaces the request in flight:
+
+<!-- example:file examples/readme/Resources/SearchBox.tsx#search -->
+```tsx
+const search = new ResourceCarburetor<string[], [string]>(async (query, signal) => {
+    const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`, {signal});
+    if (!response.ok) throw new Error(`Search failed: ${response.status}`);
+    return response.json() as Promise<string[]>;
+});
+
+export class SearchBox extends AntiHookComponent {
+    @bind
+    private find(event: ChangeEvent<HTMLInputElement>): void {
+        // Aborts the request of the previous keystroke; a query asked before is answered from memory.
+        void search.load(event.target.value).catch(ignore);
+    }
+
+    public render() {
+        const {isPending, error, data} = this.useCarburetor(search);
+
+        return (
+            <label>
+                <input type="search" onChange={this.find}/>
+                <output>{isPending ? 'Searching…' : error ?? data?.join(', ')}</output>
+            </label>
+        );
+    }
+}
+```
+
+### Saved between visits
+
+`persist` loads the stored state on connect and writes every change. Older versions are migrated step by step:
+
+<!-- example:file examples/readme/Tooling/Persist.ts#persist -->
+```ts
+// v1 renamed `nick` to `name`; v2 added `skills`, which the current defaults fill in.
+const renameNick = (state: unknown): unknown => {
+    const {nick, ...rest} = state as {nick?: string};
+    return {...rest, name: nick ?? ''};
+};
+const keepAsIs = (state: unknown): unknown => state;
+
+const profile = new Carburetor<IProfile>({name: '', skills: {letters: 0, numbers: 0}});
+const stop = persist(profile, {
+    key: 'app.profile',
+    storage,
+    version: 2,
+    migrate: {1: renameNick, 2: keepAsIs},
+    // Drops keys the current shape no longer has, such as a retired `logic` field.
+    prune: true,
+});
+```
+
+### Undo and redo
+
+<!-- example:file examples/readme/Tooling/Undo.ts#undo -->
+```ts
+export const history = new CarburetorHistory(note, {limit: 50});
+
+note.rename('Buy bread');
+history.undo();   // 'Buy milk' again
+history.redo();   // 'Buy bread'
+```
+
+### Watching from outside React
+
+<!-- example:file examples/readme/Tooling/Observe.ts#observe -->
+```ts
+// Follows one selection outside React; runs only when it changed.
+const stopTitle = todos.watch(selectActive, showInTitle);
+
+// Redux DevTools: state inspection and time travel.
+const stopDevTools = connectDevTools({todos});
+
+// Whatever a subscriber, a listener or a cleanup throws is isolated and reported here.
+diagnostics.setFailureHandler(logFailure);
+
+// Development builds: which subscriber woke, and which written paths it had read.
+const stopTrace = diagnostics.traceUpdates(logTrace);
+```
+
+### A store that gets hundreds of writes a second
+
+<!-- example:file examples/readme/Core/Throttle.ts#presence -->
+```ts
+// A socket pushing hundreds of messages per second: collapse them into ~25 renders/sec.
+export const presenceCarburetor = new PresenceCarburetor(initial, new ComponentUpdateThrottle(40));
+```
+
+### Stores per request, and server rendering
+
+A token names a store, and a `CarburetorScope` creates it on first use and disposes it. A scoped component
+resolves the token through the nearest provider:
+
+<!-- example:file examples/readme/App/Ssr.tsx#scoped -->
+```tsx
+const userToken = carburetorToken(
+    () => new ResourceCache(loadUser, {ttl: 30_000}),
+    'ssr-example-users',
+);
+class UserScreen extends ScopedAntiHookComponent {
+    render() {
+        const cache = this.resolve(userToken);
+        const user = this.useResource(cache, 'a1');
+        return <span>{user.data?.name ?? 'Loading…'}</span>;
+    }
+}
+const tree = (scope: CarburetorScope) => <CarburetorProvider scope={scope}><UserScreen/></CarburetorProvider>;
+```
+
+On a server each request gets its own scope, whose state travels to the browser with the page:
+
+<!-- example:file examples/readme/App/Ssr.tsx#request -->
+```tsx
+export async function renderRequest() {
+    const scope = new CarburetorScope();
+    await scope.get(userToken).load('a1');
+    const markup = renderToString(tree(scope));
+    const payload = JSON.stringify(scope.dehydrate()).replace(/</g, '\\u003c');
+    return {markup, payload};
+}
+export function hydratePage(container: HTMLElement, payload: string) {
+    const scope = new CarburetorScope();
+    scope.hydrate(JSON.parse(payload) as Record<string, unknown>);
+    return hydrateRoot(container, tree(scope));
+}
+```
+
+A child scope gives a dialog or a screen stores that live exactly as long as it is mounted:
+
+<!-- example:file examples/readme/App/ChildScope.tsx#screen -->
+```tsx
+/** A screen whose panel lives in a child scope and is disposed when the screen unmounts.
+ *
+ * @param props - the screen content
+ * @param props.children - rendered inside the child scope
+ */
+export function Screen({children}: {children: React.ReactNode}): React.ReactElement {
+    return <CarburetorChildScope tokens={[panelToken]}>{children}</CarburetorChildScope>;
+}
+```
+
+See [Scopes and per-request stores](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/docs/guide/scopes.md).
+
+### Tests without React or real time
+
+<!-- example:file examples/readme/App/StoreTesting.ts#clock-test -->
+```ts
+class TimerStore extends Carburetor<{count: number}> {
+    public delay(ms: number, task: () => void): void { this.after(ms, task); }
+}
+const timerToken = carburetorToken(() => new TimerStore({count: 0}), 'readme/store-testing-timer');
+
+export const clockTest = (): void => {
+    const clock = createTestClock();
+    const scope = createTestScope(undefined, {clock});
+    try {
+        const fired: string[] = [];
+        scope.get(timerToken).delay(25, () => { fired.push('done'); });
+        clock.advance(24);
+        expect(fired).toEqual([]);
+        clock.advance(1);
+        expect(fired).toEqual(['done']);
+    } finally {
+        scope.dispose();
+    }
+};
+```
+
+See [Testing your code](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/docs/guide/testing.md).
+
+### Existing hook components
+
+`@react-carburetor/core/interop` reads the same stores through hooks, so a codebase can move over one component
+at a time:
+
+<!-- example:file examples/readme/Interop/NameBadge.tsx#nameBadge -->
+```tsx
+import {useCarburetorValue, useComputedValue} from '@react-carburetor/core/interop';
+
+const selectProfileName = (data: {name: string}) => data.name;
+
+const NameBadge = () => {
+    const name = useCarburetorValue(profileCarburetor, selectProfileName);
+    const unread = useComputedValue(unreadCount);
+
+    return <span>{name} ({unread})</span>;
+};
+```
+
+The recommended lint preset reports hooks in components; [Lint rules](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/docs/guide/linting.md) shows how to
+allow this entry. See [Beyond class components](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/docs/guide/integration.md).
+
+### Without React at all
+
+<!-- example:file examples/readme/Tooling/WithoutReact.ts#frame -->
+```ts
+// The frame is derived state: its body runs again only when a field it read was written.
+const frame = computed<string>((read) => {
+    const {done, total} = read(progress);
+
+    return `[${'#'.repeat(done)}${'.'.repeat(total - done)}] ${done}/${total}`;
+});
+
+/** Paints a frame; any renderer goes here: a terminal, a canvas, a native view. */
+const paint = (next: string): void => {
+    console.log(next);
+};
+
+// Called with the new frame (and the one before it) only when the output changed.
+const stopPainting = frame.watch(paint);
+
+progress.advance(3);        // repaints: the frame read `done`
+progress.rename('deploy');  // does not: the frame never read `label`
+
+stopPainting();
+```
+
+### The linter
+
+<!-- example:file examples/readme/Tooling/EslintConfig.js -->
+```js
+import carburetor from '@react-carburetor/core/lint';
+
+export default [
+    {...carburetor.configs.recommended, files: ['src/**/*.{ts,tsx}']},
+];
+```
+
+The presets work in oxlint too, and `npx carburetor-lint src` runs the rules on their own.
+
 ## Trade-offs
 
 What people who built with it found in the way, and what to do about each.
@@ -311,7 +731,7 @@ What people who built with it found in the way, and what to do about each.
   old pattern.
 - **It is young.** The version is `0.x`: a minor release may change behavior, and the
   [changelog](https://github.com/PHPCraftdream/ReactCarburetor/blob/master/CHANGELOG.md) says what. Pin the minor you test against
-  (`~0.4.0`). If your installs require a minimum release age (pnpm `minimumReleaseAge`, npm
+  (`~0.5.0`). If your installs require a minimum release age (pnpm `minimumReleaseAge`, npm
   `--before`), a fresh release is refused for that long: wait, or exempt the `@react-carburetor`
   scope. The ecosystem is small; the engine has no runtime dependencies of its own to wait for.
 - **`no-module-level-store` is not for client-only applications.** It is off in the recommended

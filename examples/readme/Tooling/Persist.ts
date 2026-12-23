@@ -11,6 +11,7 @@ const storage: IStorageLike = {
     removeItem: key => localStorage.removeItem(key),
 };
 
+// #region persist
 // v1 renamed `nick` to `name`; v2 added `skills`, which the current defaults fill in.
 const renameNick = (state: unknown): unknown => {
     const {nick, ...rest} = state as {nick?: string};
@@ -27,5 +28,6 @@ const stop = persist(profile, {
     // Drops keys the current shape no longer has, such as a retired `logic` field.
     prune: true,
 });
+// #endregion persist
 
 stop();
